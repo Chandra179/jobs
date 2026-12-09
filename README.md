@@ -28,8 +28,9 @@ curl 'http://localhost:8080/jobs/search?source=himalayas&page=2'
   posting available upstream. Hacker News and SmartRecruiters fetch detail
   for up to 10 postings per refresh.
 
-The default providers are Jobicy, Himalayas, Remotive, Remote OK, and We Work
-Remotely. Override the set with a comma-separated `JOB_SOURCES` value. For
+The default providers are Jobicy, Himalayas, Remotive, Remote OK, We Work
+Remotely, and Stripe’s public Greenhouse board (`greenhouse:stripe`).
+Override the set with a comma-separated `JOB_SOURCES` value. For
 example, `JOB_SOURCES=jobicy,himalayas,greenhouse:your-board` also loads one
 Greenhouse employer board. Board-based sources require `source:board`. See the
 [client catalog](server/client/README.md) and the

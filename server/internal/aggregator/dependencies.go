@@ -14,7 +14,7 @@ import (
 	"github.com/Chandra179/lux/server/client"
 )
 
-const defaultSources = "jobicy,himalayas,remotive,remote-ok,we-work-remotely"
+const defaultSources = "jobicy,himalayas,remotive,remote-ok,we-work-remotely,greenhouse:stripe"
 const maxStaleAge = 24 * time.Hour
 
 var boardID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
