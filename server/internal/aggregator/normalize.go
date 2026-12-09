@@ -87,17 +87,19 @@ func salaryAmount(value string) *float64 {
 	return &amount
 }
 
-func descriptions(parts ...string) string {
-	var descriptions []string
+func descriptions(parts ...string) (string, string) {
+	var display, evidence []string
 	for _, part := range parts {
-		if text := plainText(part); text != "" {
-			descriptions = append(descriptions, text)
+		blocks := descriptionBlocks(part)
+		if text := strings.Join(strings.Fields(blocks), " "); text != "" {
+			display = append(display, text)
+			evidence = append(evidence, blocks)
 		}
 	}
-	return strings.Join(descriptions, "\n\n")
+	return strings.Join(display, "\n\n"), strings.Join(evidence, "\n")
 }
 
-func plainText(markup string) string {
+func descriptionBlocks(markup string) string {
 	if markup == "" {
 		return ""
 	}
@@ -110,7 +112,7 @@ func plainText(markup string) string {
 	for {
 		switch kind := tokens.Next(); kind {
 		case html.ErrorToken:
-			return strings.Join(strings.Fields(text.String()), " ")
+			return text.String()
 		case html.TextToken:
 			text.Write(tokens.Text())
 		case html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken:
@@ -123,7 +125,7 @@ func plainText(markup string) string {
 				}
 			case "br", "p", "div", "section", "article", "li", "td", "th", "tr",
 				"h1", "h2", "h3", "h4", "h5", "h6":
-				text.WriteByte(' ')
+				text.WriteByte('\n')
 			}
 		}
 	}

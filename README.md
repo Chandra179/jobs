@@ -20,6 +20,8 @@ and the status of each source. For example:
 curl 'http://localhost:8080/jobs/search?q=software+engineer&sort=relevance&page=1&page_size=20'
 curl 'http://localhost:8080/jobs/search?source=himalayas&page=2'
 curl 'http://localhost:8080/jobs/search?role=software+engineer&company=Stripe&posted_from=2026-12-01'
+curl 'http://localhost:8080/jobs/search?q=software+engineer+3+years%2B'
+curl 'http://localhost:8080/jobs/search?q=software+engineer&candidate_experience_months=48'
 ```
 
 - `q` matches whole terms across the title, company, location, description, and
@@ -36,6 +38,22 @@ curl 'http://localhost:8080/jobs/search?role=software+engineer&company=Stripe&po
 - `posted_from` and `posted_to` are inclusive UTC dates in `YYYY-MM-DD` format.
   Either bound can be omitted. Jobs with unknown publication dates are excluded
   when a date filter is supplied.
+- `candidate_experience_months` returns jobs with an overall required minimum
+  at or below the candidate's experience. `min_required_experience_months`
+  returns jobs with an overall required minimum at or above the supplied value.
+  Both accept whole months from 0 to 1200. If both are supplied, the posting's
+  minimum must fall between them.
+- A trailing `4 exp` or `with 4 years of experience` in `q` sets a candidate
+  experience filter of 48 months. `3 years+`, `3+ years`, or `at least 3 years`
+  sets a minimum required experience filter of 36 months. URL-encode the
+  literal plus as `%2B`. An explicit parameter overrides the same filter
+  inferred from `q`. The response's `experience_filter` shows the applied
+  month values.
+- An experience filter excludes postings with an unknown overall minimum.
+  Experience is read from structured data when available or inferred from
+  English posting text. The job's `experience` field shows the available
+  evidence, including ranges, preferred qualifications, and skill-specific
+  requirements. Only the overall required minimum is used for filtering.
 - All supplied filters are combined before sorting and pagination.
 - `page` starts at 1. `page_size` defaults to 20 and accepts 1–100.
 - Pagination applies to the cached vendor batches. It does not represent every

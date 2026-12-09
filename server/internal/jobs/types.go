@@ -7,6 +7,7 @@ import (
 )
 
 type searchRequest struct {
+	experienceFilter
 	PostedFrom *time.Time `form:"posted_from" time_format:"2006-01-02" time_utc:"true"`
 	PostedTo   *time.Time `form:"posted_to" time_format:"2006-01-02" time_utc:"true"`
 	Role       string     `form:"role" binding:"max=100"`
@@ -19,9 +20,15 @@ type searchRequest struct {
 }
 
 type searchResult struct {
-	Jobs       []aggregator.Job          `json:"jobs"`
-	Sources    []aggregator.SourceStatus `json:"sources"`
-	Pagination pagination                `json:"pagination"`
+	ExperienceFilter *experienceFilter         `json:"experience_filter,omitempty"`
+	Jobs             []aggregator.Job          `json:"jobs"`
+	Sources          []aggregator.SourceStatus `json:"sources"`
+	Pagination       pagination                `json:"pagination"`
+}
+
+type experienceFilter struct {
+	CandidateMonths *int `form:"candidate_experience_months" binding:"omitempty,min=0,max=1200" json:"candidate_experience_months,omitempty"`
+	RequiredMonths  *int `form:"min_required_experience_months" binding:"omitempty,min=0,max=1200" json:"min_required_experience_months,omitempty"`
 }
 
 type pagination struct {

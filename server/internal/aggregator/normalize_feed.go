@@ -32,9 +32,11 @@ func normalizeFeed(source string, format client.Format, body []byte) ([]Job, err
 				SourceID:    strings.TrimSpace(entry.ID),
 				Title:       entry.Title,
 				Company:     strings.TrimSpace(entry.Author),
-				Description: plainText(entry.Summary),
 				PublishedAt: date(strings.TrimSpace(entry.Published)),
 			}
+			var experienceText string
+			job.Description, experienceText = descriptions(entry.Summary)
+			job.Experience = extractExperience(job.Title, experienceText, nil)
 			for _, link := range entry.Links {
 				if link.Rel == "" || link.Rel == "alternate" {
 					job.URL = link.Href
@@ -79,13 +81,15 @@ func normalizeFeed(source string, format client.Format, body []byte) ([]Job, err
 		if strings.TrimSpace(description) == "" {
 			description = item.Description
 		}
-		job.Description = plainText(description)
+		var experienceText string
+		job.Description, experienceText = descriptions(description)
 		if source == "we-work-remotely" {
 			job.WorkplaceType = "remote"
 			if company, title, ok := strings.Cut(item.Title, ": "); ok {
 				job.Company, job.Title = strings.TrimSpace(company), title
 			}
 		}
+		job.Experience = extractExperience(job.Title, experienceText, nil)
 		if normalized, ok := finishJob(source, "", job); ok {
 			jobs = append(jobs, normalized)
 		}

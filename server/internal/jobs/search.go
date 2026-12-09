@@ -19,6 +19,10 @@ func (d *dependencies) search(ctx context.Context, request searchRequest) (searc
 			Page: request.Page, PageSize: request.PageSize,
 		},
 	}
+	experience := request.experienceFilter
+	if experience.CandidateMonths != nil || experience.RequiredMonths != nil {
+		result.ExperienceFilter = &experience
+	}
 	if err != nil {
 		return result, err
 	}
@@ -39,7 +43,7 @@ func (d *dependencies) search(ctx context.Context, request searchRequest) (searc
 	matches := make([]match, 0, len(snapshot.Jobs))
 	for i := range snapshot.Jobs {
 		job := &snapshot.Jobs[i]
-		if !matchesDate(job.PublishedAt, request.PostedFrom, postedBefore) {
+		if !matchesDate(job.PublishedAt, request.PostedFrom, postedBefore) || !experience.matches(job.Experience) {
 			continue
 		}
 		if company != "" && !strings.Contains(strings.ToLower(job.Company), company) {

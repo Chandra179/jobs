@@ -12,12 +12,16 @@ import (
 func (d *dependencies) HandleSearch(c *gin.Context) {
 	var request searchRequest
 	if err := c.ShouldBindQuery(&request); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid search query. Use YYYY-MM-DD for dates, a positive page, page_size from 1 to 100, and sort of relevance or newest."})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid search query. Use YYYY-MM-DD for dates, a positive page, page_size from 1 to 100, sort of relevance or newest, and integer experience filters from 0 to 1200 months."})
 		return
 	}
 
 	if request.PostedFrom != nil && request.PostedTo != nil && request.PostedFrom.After(*request.PostedTo) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "posted_from must be on or before posted_to"})
+		return
+	}
+	if err := request.parseExperienceQuery(); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 

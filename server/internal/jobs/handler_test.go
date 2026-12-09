@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -13,6 +15,90 @@ import (
 
 	"github.com/Chandra179/lux/server/internal/aggregator"
 )
+
+func TestJobSearchExperience(t *testing.T) {
+	months := func(value int) *int { return &value }
+	withMinimum := func(value int) *aggregator.Experience {
+		return &aggregator.Experience{MinimumRequiredMonths: months(value)}
+	}
+	calls := 0
+	deps := NewDependencies(&DependenciesConfig{Aggregator: testAggregator(func(_ context.Context, _ string) (aggregator.Snapshot, error) {
+		calls++
+		return aggregator.Snapshot{Jobs: []aggregator.Job{
+			{ID: "zero", Title: "Software Engineer", Company: "Example", Experience: withMinimum(0)},
+			{ID: "two", Title: "Software Engineer", Company: "Example", Experience: withMinimum(24)},
+			{ID: "three", Title: "Software Engineer", Company: "Example", Experience: withMinimum(36)},
+			{ID: "four", Title: "Software Engineer", Company: "Example", Experience: withMinimum(48)},
+			{ID: "six", Title: "Software Engineer", Company: "Other", Experience: withMinimum(72)},
+			{ID: "unknown", Title: "Software Engineer", Description: "A 3-week onboarding program"},
+			{ID: "specialized", Title: "Software Engineer", Experience: &aggregator.Experience{
+				Requirements: []aggregator.ExperienceRequirement{{Scope: "specialized", Level: "required", MinMonths: 36}},
+			}},
+			{ID: "preferred", Title: "Software Engineer", Experience: &aggregator.Experience{
+				Requirements: []aggregator.ExperienceRequirement{{Scope: "overall", Level: "preferred", MinMonths: 36}},
+			}},
+			{ID: "designer", Title: "Designer", Experience: withMinimum(36)},
+			{ID: "cpp", Title: "C++ Engineer", Experience: withMinimum(36)},
+			{ID: "numeric-title", Title: "Software Engineer 3"},
+		}}, nil
+	})})
+	router := gin.New()
+	router.GET("/jobs/search", deps.HandleSearch)
+
+	for _, test := range []struct {
+		query, params       string
+		candidate, required *int
+		ids                 []string
+		total               int
+		badRequest          bool
+	}{
+		{query: "software engineer 3 years+", required: months(36), ids: []string{"four", "six", "three"}, total: 3},
+		{query: "software engineer 4 exp", candidate: months(48), ids: []string{"four", "three", "two", "zero"}, total: 4},
+		{query: "SWE 3+ years", params: "&company=example&page_size=1&page=2", required: months(36), ids: []string{"three"}, total: 2},
+		{query: "SWE requiring 36 months of experience", required: months(36), ids: []string{"four", "six", "three"}, total: 3},
+		{query: "software engineer with 1.5 yrs", candidate: months(18), ids: []string{"zero"}, total: 1},
+		{query: "software engineer", params: "&candidate_experience_months=48&min_required_experience_months=36", candidate: months(48), required: months(36), ids: []string{"four", "three"}, total: 2},
+		{query: "software engineer 3 years+", params: "&min_required_experience_months=60", required: months(60), ids: []string{"six"}, total: 1},
+		{params: "&candidate_experience_months=0", candidate: months(0), ids: []string{"zero"}, total: 1},
+		{query: "C++ Engineer 4 exp", candidate: months(48), ids: []string{"cpp"}, total: 1},
+		{query: "software engineer 3", ids: []string{"numeric-title", "unknown"}, total: 2},
+		{params: "&candidate_experience_months=24&min_required_experience_months=36", badRequest: true},
+		{params: "&candidate_experience_months=-1", badRequest: true},
+		{params: "&min_required_experience_months=1201", badRequest: true},
+		{params: "&candidate_experience_months=1.5", badRequest: true},
+		{query: "software engineer 200 years", badRequest: true},
+	} {
+		t.Run(test.query+test.params, func(t *testing.T) {
+			before := calls
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/jobs/search?q="+url.QueryEscape(test.query)+test.params, nil))
+			if test.badRequest {
+				if response.Code != http.StatusBadRequest || calls != before {
+					t.Fatalf("expected HTTP 400 before aggregation, got %d: %s", response.Code, response.Body)
+				}
+				return
+			}
+			if response.Code != http.StatusOK {
+				t.Fatalf("expected HTTP 200, got %d: %s", response.Code, response.Body)
+			}
+			var result searchResult
+			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			var want *experienceFilter
+			if test.candidate != nil || test.required != nil {
+				want = &experienceFilter{CandidateMonths: test.candidate, RequiredMonths: test.required}
+			}
+			var ids []string
+			for _, job := range result.Jobs {
+				ids = append(ids, job.ID)
+			}
+			if !reflect.DeepEqual(result.ExperienceFilter, want) || !slices.Equal(ids, test.ids) || result.Pagination.Total != test.total {
+				t.Fatalf("unexpected result: %s", response.Body)
+			}
+		})
+	}
+}
 
 type testAggregator func(context.Context, string) (aggregator.Snapshot, error)
 

@@ -184,8 +184,9 @@ func normalizeRecord(source, board string, r record, defaults record) (Job, bool
 		ExpiresAt:      date(r.text(f.expires)),
 		Tags:           r.list(f.tags),
 	}
+	var htmlParts []string
 	if f.descriptionHTML {
-		job.Description = plainText(job.Description)
+		htmlParts = []string{job.Description}
 	}
 
 	switch source {
@@ -220,17 +221,17 @@ func normalizeRecord(source, board string, r record, defaults record) (Job, bool
 		}
 	case "smartrecruiters":
 		job.WorkplaceType = workplace("", r.flag("location.remote"), r.flag("location.hybrid"))
-		job.Description = descriptions(
+		htmlParts = []string{
 			r.text("jobAd.sections.jobDescription.text"),
 			r.text("jobAd.sections.qualifications.text"),
 			r.text("jobAd.sections.additionalInformation.text"),
-		)
+		}
 	case "recruitee":
 		job.WorkplaceType = workplace("", r.flag("remote"), r.flag("hybrid"))
 		if job.WorkplaceType == "" && r.flag("on_site") {
 			job.WorkplaceType = "onsite"
 		}
-		job.Description = descriptions(r.text("description"), r.text("requirements"))
+		htmlParts = []string{r.text("description"), r.text("requirements")}
 		job.Salary = salary(r, "salary.min", "salary.max", "salary.currency", "salary.period", "")
 	case "workable":
 		job.Company = defaults.text("name")
@@ -270,6 +271,11 @@ func normalizeRecord(source, board string, r record, defaults record) (Job, bool
 			}
 		}
 	}
+	experienceText := job.Description
+	if len(htmlParts) > 0 {
+		job.Description, experienceText = descriptions(htmlParts...)
+	}
+	job.Experience = extractExperience(job.Title, experienceText, structuredExperience(r))
 	return finishJob(source, board, job)
 }
 
