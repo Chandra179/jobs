@@ -17,12 +17,26 @@ available at `/health`, `/ready`, and `/swagger/index.html`.
 and the status of each source. For example:
 
 ```sh
-curl 'http://localhost:8080/jobs/search?q=software+engineer&page=1&page_size=20'
+curl 'http://localhost:8080/jobs/search?q=software+engineer&sort=relevance&page=1&page_size=20'
 curl 'http://localhost:8080/jobs/search?source=himalayas&page=2'
+curl 'http://localhost:8080/jobs/search?role=software+engineer&company=Stripe&posted_from=2026-12-01'
 ```
 
-- `q` matches words in the title, company, location, description, or other job fields.
+- `q` matches whole terms across the title, company, location, description, and
+  other job fields. It recognizes aliases such as `Go` and `Golang`. URL-encode
+  language punctuation when searching, for example `q=C%2B%2B` for `C++`.
+- `sort=relevance` prioritizes a title phrase match, then title terms, then
+  matches in the company, tags, and other job fields. Publication date breaks
+  relevance ties. Keyword searches default to relevance; browsing defaults to
+  `sort=newest`.
 - `source` selects one enabled provider. Omit it to search them all.
+- `role` matches title words and uses the same aliases as `q`, including
+  `SWE` for software engineer and `fullstack`, `full-stack`, and `full stack`.
+- `company` matches a case-insensitive substring of the company name.
+- `posted_from` and `posted_to` are inclusive UTC dates in `YYYY-MM-DD` format.
+  Either bound can be omitted. Jobs with unknown publication dates are excluded
+  when a date filter is supplied.
+- All supplied filters are combined before sorting and pagination.
 - `page` starts at 1. `page_size` defaults to 20 and accepts 1–100.
 - Pagination applies to the cached vendor batches. It does not represent every
   posting available upstream. Hacker News and SmartRecruiters fetch detail

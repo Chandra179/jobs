@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Chandra179/lux/server/internal/aggregator"
 )
@@ -22,40 +23,77 @@ func (d *dependencies) search(ctx context.Context, request searchRequest) (searc
 		return result, err
 	}
 
-	terms := strings.Fields(strings.ToLower(request.Query))
-	matches := make([]aggregator.Job, 0, len(snapshot.Jobs))
-	for _, job := range snapshot.Jobs {
-		if len(terms) == 0 || matchesTerms(job, terms) {
-			matches = append(matches, job)
+	terms := searchTokens(request.Query)
+	roleTerms := searchTokens(request.Role)
+	relevance := len(terms) > 0 && request.Sort != "newest"
+	company := strings.ToLower(strings.TrimSpace(request.Company))
+	var postedBefore *time.Time
+	if request.PostedTo != nil {
+		nextDay := request.PostedTo.AddDate(0, 0, 1)
+		postedBefore = &nextDay
+	}
+	type match struct {
+		job  *aggregator.Job
+		rank keywordRank
+	}
+	matches := make([]match, 0, len(snapshot.Jobs))
+	for i := range snapshot.Jobs {
+		job := &snapshot.Jobs[i]
+		if !matchesDate(job.PublishedAt, request.PostedFrom, postedBefore) {
+			continue
+		}
+		if company != "" && !strings.Contains(strings.ToLower(job.Company), company) {
+			continue
+		}
+		var title []string
+		if len(roleTerms) > 0 || len(terms) > 0 {
+			title = searchTokens(job.Title)
+		}
+		if !containsTerms(title, roleTerms) {
+			continue
+		}
+		if len(terms) == 0 {
+			matches = append(matches, match{job: job})
+			continue
+		}
+		if rank, ok := rankKeywords(job, title, terms); ok {
+			matches = append(matches, match{job: job, rank: rank})
 		}
 	}
-	slices.SortFunc(matches, compareJobs)
+	slices.SortFunc(matches, func(a, b match) int {
+		if relevance {
+			if order := compareRelevance(a.rank, b.rank); order != 0 {
+				return order
+			}
+		}
+		return compareJobs(a.job, b.job)
+	})
 
 	result.Pagination.Total = len(matches)
 	result.Pagination.TotalPages = (len(matches) + request.PageSize - 1) / request.PageSize
 	result.Pagination.HasNext = request.Page < result.Pagination.TotalPages
 	if request.Page <= result.Pagination.TotalPages {
 		start := (request.Page - 1) * request.PageSize
-		result.Jobs = matches[start:min(start+request.PageSize, len(matches))]
+		page := matches[start:min(start+request.PageSize, len(matches))]
+		result.Jobs = make([]aggregator.Job, 0, len(page))
+		for _, item := range page {
+			result.Jobs = append(result.Jobs, *item.job)
+		}
 	}
 
 	return result, nil
 }
 
-func matchesTerms(job aggregator.Job, terms []string) bool {
-	text := strings.ToLower(strings.Join([]string{
-		job.Title, job.Company, job.Location, job.WorkplaceType, job.EmploymentType,
-		job.Description, strings.Join(job.Tags, " "),
-	}, " "))
-	for _, term := range terms {
-		if !strings.Contains(text, term) {
-			return false
-		}
+func matchesDate(published, from, before *time.Time) bool {
+	if from == nil && before == nil {
+		return true
 	}
-	return true
+	return published != nil &&
+		(from == nil || !published.Before(*from)) &&
+		(before == nil || published.Before(*before))
 }
 
-func compareJobs(a, b aggregator.Job) int {
+func compareJobs(a, b *aggregator.Job) int {
 	switch {
 	case a.PublishedAt == nil && b.PublishedAt != nil:
 		return 1

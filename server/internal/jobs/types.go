@@ -1,12 +1,21 @@
 package jobs
 
-import "github.com/Chandra179/lux/server/internal/aggregator"
+import (
+	"time"
+
+	"github.com/Chandra179/lux/server/internal/aggregator"
+)
 
 type searchRequest struct {
-	Query    string `form:"q" binding:"max=200"`
-	Source   string `form:"source" binding:"max=50"`
-	Page     int    `form:"page,default=1" binding:"min=1"`
-	PageSize int    `form:"page_size,default=20" binding:"min=1,max=100"`
+	PostedFrom *time.Time `form:"posted_from" time_format:"2006-01-02" time_utc:"true"`
+	PostedTo   *time.Time `form:"posted_to" time_format:"2006-01-02" time_utc:"true"`
+	Role       string     `form:"role" binding:"max=100"`
+	Company    string     `form:"company" binding:"max=100"`
+	Query      string     `form:"q" binding:"max=200"`
+	Source     string     `form:"source" binding:"max=50"`
+	Sort       string     `form:"sort" binding:"omitempty,oneof=relevance newest"`
+	Page       int        `form:"page,default=1" binding:"min=1"`
+	PageSize   int        `form:"page_size,default=20" binding:"min=1,max=100"`
 }
 
 type searchResult struct {
