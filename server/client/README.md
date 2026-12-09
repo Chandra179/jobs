@@ -1,16 +1,16 @@
 # Public job source clients
 
-The Go package holds the 20 no-key sources identified in the [platform research](../docs/job-platform-research.md). The client sends a GET request without adding an API key, access token, or cookie. It returns the raw JSON, RSS, or Atom response for one request. Vendor-specific pagination and fields remain available in the original response.
+The Go package holds the 20 no-key sources identified in the [platform research](../../docs/job-platform-research.md). The client sends a GET request without adding an API key, access token, or cookie. It returns the raw JSON, RSS, or Atom response for one request. Vendor-specific pagination and fields remain available in the original response.
 
 ## Try a source
 
 From the repository root, using the Go version required by `go.mod`:
 
 ```sh
-go run ./client/cmd/fetch
-go run ./client/cmd/fetch -source himalayas -query country=ID
-go run ./client/cmd/fetch -source tokyodev
-go run ./client/cmd/fetch -source smartrecruiters -board BoschGroup -query limit=1
+go run ./server/client/cmd/fetch
+go run ./server/client/cmd/fetch -source himalayas -query country=ID
+go run ./server/client/cmd/fetch -source tokyodev
+go run ./server/client/cmd/fetch -source smartrecruiters -board BoschGroup -query limit=1
 ```
 
 For employer boards, pass the vendor's public employer identifier. These examples are the boards used for the live check.
@@ -38,8 +38,8 @@ body, err := jobs.Fetch(ctx, "himalayas", client.Options{
 ## Verify the sources
 
 ```sh
-go test ./client/...
-go test -tags=live -count=1 -v -run '^TestLiveSources$' ./client
+go test ./server/client/...
+go test -tags=live -count=1 -v -run '^TestLiveSources$' ./server/client
 ```
 
 The live check makes real requests, including extra detail calls for Hacker News and SmartRecruiters. Run it on demand. GitHub documents anonymous reads for its public Issues API. Managed Cloud networking may supply authentication independently of this client.
