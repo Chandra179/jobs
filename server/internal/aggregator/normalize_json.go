@@ -184,6 +184,7 @@ func normalizeRecord(source, board string, r record, defaults record) (Job, bool
 		ExpiresAt:      date(r.text(f.expires)),
 		Tags:           r.list(f.tags),
 	}
+	experienceText := job.Description
 	var htmlParts []string
 	if f.descriptionHTML {
 		htmlParts = []string{job.Description}
@@ -213,6 +214,8 @@ func normalizeRecord(source, board string, r record, defaults record) (Job, bool
 		job.Company = board
 		job.WorkplaceType = workplace(r.text("workplaceType"), false, false)
 		job.Salary = salary(r, "salaryRange.min", "salaryRange.max", "salaryRange.currency", "salaryRange.interval", "")
+		sections, _ := r.value("lists").([]any)
+		job.Description, experienceText = leverDescriptions(job.Description, sections)
 	case "ashby":
 		job.Company = board
 		job.WorkplaceType = workplace(r.text("workplaceType"), r.flag("isRemote"), false)
@@ -271,12 +274,34 @@ func normalizeRecord(source, board string, r record, defaults record) (Job, bool
 			}
 		}
 	}
-	experienceText := job.Description
 	if len(htmlParts) > 0 {
 		job.Description, experienceText = descriptions(htmlParts...)
 	}
 	job.Experience = extractExperience(job.Title, experienceText, structuredExperience(r))
 	return finishJob(source, board, job)
+}
+
+func leverDescriptions(intro string, sections []any) (string, string) {
+	var display, evidence []string
+	if intro != "" {
+		display = append(display, intro)
+		evidence = append(evidence, intro)
+	}
+	for _, item := range sections {
+		section, _ := item.(map[string]any)
+		title := record(section).text("text")
+		text, blocks := descriptions(record(section).text("content"))
+		if text == "" {
+			continue
+		}
+		if title != "" {
+			text = title + "\n" + text
+			blocks = title + "\n" + blocks
+		}
+		display = append(display, text)
+		evidence = append(evidence, blocks)
+	}
+	return strings.Join(display, "\n\n"), strings.Join(evidence, "\n")
 }
 
 func workplace(value string, remote, hybrid bool) string {

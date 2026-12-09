@@ -28,6 +28,8 @@ func TestExtractExperience(t *testing.T) {
 		{name: "explicit zero", description: "No prior experience required.", minimum: 0, requirements: 1, scope: "overall", level: "required"},
 		{name: "preferred section", description: "Preferred Qualifications:\n5+ years of experience", minimum: -1, first: 60, requirements: 1, scope: "overall", level: "preferred"},
 		{name: "preferred inline", description: "3 years of experience preferred", minimum: -1, first: 36, requirements: 1, scope: "overall", level: "preferred"},
+		{name: "preferred but not required", description: "5 years of experience preferred but not required", minimum: -1, first: 60, requirements: 1, scope: "overall", level: "preferred"},
+		{name: "preferred parenthetical after a real minimum", description: "5 years of experience preferred (but not required).\n3 years of experience required.", minimum: 36, first: 60, requirements: 2, scope: "overall", level: "preferred"},
 		{name: "skill specific", description: "3 years of experience with Go", minimum: -1, first: 36, requirements: 1, scope: "specialized", level: "required"},
 		{name: "alternative", description: "3 years of experience or equivalent education", minimum: -1, first: 36, requirements: 1, scope: "overall", level: "unspecified"},
 		{name: "degree alternative", description: "5 years of development experience or a bachelor’s degree", minimum: -1, first: 60, requirements: 1, scope: "specialized", level: "unspecified"},
@@ -70,6 +72,29 @@ func TestExtractExperience(t *testing.T) {
 				t.Fatalf("unexpected requirement: %+v", first)
 			}
 		})
+	}
+}
+
+func TestNormalizeLeverQualifications(t *testing.T) {
+	var row record
+	err := decodeJSON([]byte(`{
+		"id": "test", "text": "Software Engineer", "hostedUrl": "https://jobs.lever.co/example/test",
+		"descriptionPlain": "Build dependable systems.\nWork with a small team.",
+		"lists": [
+			{"text": "Preferred qualifications", "content": "<ul><li>5 years of experience</li></ul>"},
+			{"text": "What We Require", "content": "<ul><li>3 years of software engineering experience</li><li>Go &amp; SQLite</li></ul><script>ignored</script>"}
+		]
+	}`), &row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, ok := normalizeRecord("lever", "example", row, nil)
+	const wantDescription = "Build dependable systems.\nWork with a small team.\n\nPreferred qualifications\n5 years of experience\n\nWhat We Require\n3 years of software engineering experience Go & SQLite"
+	if !ok || job.Description != wantDescription {
+		t.Fatalf("unexpected Lever description: %q", job.Description)
+	}
+	if job.Experience == nil || job.Experience.MinimumRequiredMonths == nil || *job.Experience.MinimumRequiredMonths != 36 {
+		t.Fatalf("expected a 36-month required minimum, got %+v", job.Experience)
 	}
 }
 

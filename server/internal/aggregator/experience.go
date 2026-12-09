@@ -32,7 +32,7 @@ var (
 	broadScope        = regexp.MustCompile(`^(?:` + broadExperience + `|software (?:engineer|developer)|data (?:engineer|scientist)|product manager|project manager|related field|relevant roles?|similar (?:[\p{L}-]+\s+){0,4}roles?)\b`)
 	implicitOverall   = regexp.MustCompile(`^\s+(?:in|of|working in|as (?:a|an))\s+(?:` + broadExperience + `|software (?:engineer|developer))\b`)
 	preferredBefore   = regexp.MustCompile(`\b(?:preferred|ideally|desirable|bonus(?: points)?|nice[- ]to[- ]have)(?:\s+with)?\s*[:,(]?\s*$`)
-	preferredAfter    = regexp.MustCompile(`(?:^|[\s,(])(?:preferred|desirable|a plus|nice[- ]to[- ]have|optional)\s*[\s).,!]*$`)
+	preferredAfter    = regexp.MustCompile(`(?:^|[\s,(])(?:preferred|desirable|a plus|nice[- ]to[- ]have|optional)\b(?:\s*[,(\-–—]?\s*(?:but\s+)?not\s+(?:required|mandatory|necessary))?[\s).,!]*$`)
 	maximumBefore     = regexp.MustCompile(`\b(?:up to|at most|maximum(?: of)?|(?:no|not) more than|no greater than|less than)\s*$`)
 	alternative       = regexp.MustCompile(`\bor\s+(?:equivalent\b|(?:a\s+)?(?:bachelor['’]s|master['’]s|college|university)\s+degree\b|(?:at least\s+)?` + durationNumber + `\s*\+?\s*(?:years?|yrs?|months?|mos?)\b)`)
 	noExperience      = regexp.MustCompile(`\bno (?:(?:prior|previous|professional|work)\s+)*experience (?:is )?(?:required|needed|necessary)\b`)
@@ -99,7 +99,7 @@ func experienceSection(label string) (string, bool) {
 	switch strings.ToLower(strings.Trim(label, "#* \t–—-")) {
 	case "preferred", "preferred qualifications", "preferred requirements", "preferred skills", "desired qualifications", "nice to have", "nice-to-have", "bonus", "bonus points":
 		return preferredExperience, true
-	case "required", "requirements", "minimum requirements", "minimum qualifications", "required qualifications", "basic qualifications", "qualifications", "what you need", "what you'll bring", "what you’ll bring", "what we look for", "what we're looking for", "what we’re looking for":
+	case "required", "requirements", "minimum requirements", "minimum qualifications", "required qualifications", "basic qualifications", "qualifications", "what you need", "what you'll bring", "what you’ll bring", "what we look for", "what we're looking for", "what we’re looking for", "what we require":
 		return requiredExperience, true
 	case "benefits", "what we offer", "compensation", "salary":
 		return unspecifiedExperience, true
