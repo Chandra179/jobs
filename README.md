@@ -28,15 +28,24 @@ curl 'http://localhost:8080/jobs/search?source=himalayas&page=2'
   posting available upstream. Hacker News and SmartRecruiters fetch detail
   for up to 10 postings per refresh.
 
-The default providers are Jobicy, Himalayas, Remotive, Remote OK, We Work
-Remotely, and Stripe’s public Greenhouse board (`greenhouse:stripe`).
-Override the set with a comma-separated `JOB_SOURCES` value. For
-example, `JOB_SOURCES=jobicy,himalayas,greenhouse:your-board` also loads one
-Greenhouse employer board. Board-based sources require `source:board`. See the
-[client catalog](server/client/README.md) and the
-[research on use and attribution](docs/job-platform-research.md) before enabling
-other providers or displaying their data. Keep the source and source listing
-URL with each result. Use the supplied application link where available.
+All 20 sources in the [client catalog](server/client/README.md) are enabled by
+default. Employer-specific sources use these public boards:
+
+| Source | Default board |
+| --- | --- |
+| Greenhouse | `stripe` |
+| Lever | `palantir` |
+| Ashby | `ashby` |
+| SmartRecruiters | `BoschGroup` |
+| Recruitee | `bunq` |
+| Workable | `epignosis` |
+
+Set `JOB_SOURCES` to a comma-separated list to replace the defaults. Use
+`source:board` for employer-specific sources. For example,
+`JOB_SOURCES=jobicy,himalayas,greenhouse:your-board` selects two job feeds and
+one employer board. Check the [research on use and attribution](docs/job-platform-research.md)
+before displaying source data. Keep the source and source listing URL with
+each result. Use the supplied application link where available.
 
 Each feed is refreshed on demand at most hourly, or every six hours for Remotive.
 If one feed fails, the endpoint can still return jobs from the other feeds. Its

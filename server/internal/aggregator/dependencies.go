@@ -14,7 +14,10 @@ import (
 	"github.com/Chandra179/lux/server/client"
 )
 
-const defaultSources = "jobicy,himalayas,remotive,remote-ok,we-work-remotely,greenhouse:stripe"
+const defaultSources = "jobicy,himalayas,remotive,remote-ok,we-work-remotely,greenhouse:stripe," +
+	"arbeitnow,python-jobs,hacker-news,lever:palantir,ashby:ashby,smartrecruiters:BoschGroup," +
+	"recruitee:bunq,workable:epignosis,tokyodev,germantechjobs,swissdevjobs,working-nomads," +
+	"awesome-jobs-vietnam,taiwan-frontend-jobs"
 const maxStaleAge = 24 * time.Hour
 
 var boardID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
