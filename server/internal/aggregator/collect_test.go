@@ -1,0 +1,98 @@
+package aggregator
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Chandra179/lux/server/client"
+)
+
+func TestCollectSharesRefreshAndKeepsLastGoodSnapshot(t *testing.T) {
+	deps, err := NewDependencies(&DependenciesConfig{Sources: "jobicy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	deps.fetch = func(context.Context, string, client.Options) ([]byte, error) {
+		calls.Add(1)
+		close(started)
+		<-release
+		return []byte(`{"jobs":[
+			{"id":42,"jobTitle":"Backend Engineer","jobDescription":"<p>Go &amp; SQL</p><script>ignored</script>","url":"https://jobicy.com/jobs/42","salaryMin":80000,"salaryCurrency":"USD","salaryPeriod":"annual"},
+			{"id":43,"jobTitle":"Expired Engineer","url":"https://jobicy.com/jobs/43","expiryDate":"2020-01-01"}
+		]}`), nil
+	}
+
+	type result struct {
+		err      error
+		snapshot Snapshot
+	}
+	results := make(chan result, 2)
+	collect := func() {
+		snapshot, collectErr := deps.Collect(t.Context(), "")
+		results <- result{snapshot: snapshot, err: collectErr}
+	}
+	go collect()
+	<-started
+	go collect()
+	close(release)
+	for range 2 {
+		outcome := <-results
+		if outcome.err != nil {
+			t.Fatal(outcome.err)
+		}
+		if len(outcome.snapshot.Jobs) != 1 || outcome.snapshot.Sources[0].Status != "ready" {
+			t.Fatalf("unexpected snapshot: %+v", outcome.snapshot)
+		}
+		job := outcome.snapshot.Jobs[0]
+		if job.ID != "jobicy:42" || job.Description != "Go & SQL" ||
+			job.Salary == nil || job.Salary.Min == nil || *job.Salary.Min != 80000 {
+			t.Fatalf("unexpected normalized job: %+v", job)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("got %d requests for one refresh", calls.Load())
+	}
+
+	retryAt := time.Now().Add(2 * time.Hour)
+	deps.fetch = func(context.Context, string, client.Options) ([]byte, error) {
+		calls.Add(1)
+		return nil, &client.ResponseError{StatusCode: http.StatusTooManyRequests, RetryAt: retryAt}
+	}
+	feed := deps.feeds[0]
+	feed.next = time.Time{}
+	stale, err := deps.Collect(t.Context(), "jobicy")
+	if err != nil || len(stale.Jobs) != 1 || stale.Sources[0].Status != "stale" {
+		t.Fatalf("expected last good snapshot, got %+v and %v", stale, err)
+	}
+	if !feed.next.Equal(retryAt) {
+		t.Fatalf("next refresh at %s, want %s", feed.next, retryAt)
+	}
+
+	feed.savedAt = time.Now().Add(-25 * time.Hour)
+	unavailable, err := deps.Collect(t.Context(), "")
+	if !errors.Is(err, ErrFeedsUnavailable) || len(unavailable.Jobs) != 0 || calls.Load() != 2 {
+		t.Fatalf("unexpected result after cached jobs expired: %+v, %v", unavailable, err)
+	}
+}
+
+func TestSourceConfiguration(t *testing.T) {
+	for _, sources := range []string{"greenhouse", "jobicy:demo", "lever:../other", "unknown"} {
+		if _, err := NewDependencies(&DependenciesConfig{Sources: sources}); err == nil {
+			t.Errorf("expected invalid configuration %q to fail", sources)
+		}
+	}
+	deps, err := NewDependencies(&DependenciesConfig{Sources: "lever:demo,lever:demo,jobicy"})
+	if err != nil || len(deps.feeds) != 2 {
+		t.Fatalf("expected two configured feeds, got %v and %v", deps, err)
+	}
+	if _, err := deps.Collect(t.Context(), "himalayas"); !errors.Is(err, ErrSourceNotEnabled) {
+		t.Fatalf("expected source-not-enabled error, got %v", err)
+	}
+}

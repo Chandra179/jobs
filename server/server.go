@@ -16,7 +16,9 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Chandra179/lux/server/config"
+	"github.com/Chandra179/lux/server/internal/aggregator"
 	"github.com/Chandra179/lux/server/internal/example"
+	"github.com/Chandra179/lux/server/internal/jobs"
 	"github.com/Chandra179/lux/server/logger"
 	"github.com/Chandra179/lux/server/middleware"
 	"github.com/Chandra179/lux/server/router"
@@ -55,6 +57,15 @@ func runHTTPServer() error {
 	}
 	defer func() { _ = log.Sync() }()
 
+	aggregatorDeps, err := aggregator.NewDependencies(&aggregator.DependenciesConfig{
+		Logger:  log,
+		Sources: os.Getenv("JOB_SOURCES"),
+	})
+	if err != nil {
+		return fmt.Errorf("configure job sources: %w", err)
+	}
+	jobDeps := jobs.NewDependencies(&jobs.DependenciesConfig{Aggregator: aggregatorDeps})
+
 	db, err := store.NewSQLite(context.Background(), cfg.SQLite.DSN)
 	if err != nil {
 		return err
@@ -79,6 +90,7 @@ func runHTTPServer() error {
 		RequestBodyLimit: middleware.RequestBodyLimit(cfg.HTTP.MaxBodySizeInBytes),
 		Readiness:        readinessHandler(db, badgerDB),
 		Example:          exampleDeps.HandleExample,
+		JobSearch:        jobDeps.HandleSearch,
 	}).New()
 
 	httpServer := &http.Server{

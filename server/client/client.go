@@ -106,7 +106,7 @@ func (client Client) fetch(ctx context.Context, endpoint endpoint, options Optio
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("vendor returned HTTP %d", resp.StatusCode)
+		return nil, newResponseError(resp, time.Now())
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
