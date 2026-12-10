@@ -64,13 +64,12 @@ func runHTTPServer() error {
 	if err != nil {
 		return fmt.Errorf("configure job sources: %w", err)
 	}
-	jobDeps := jobs.NewDependencies(&jobs.DependenciesConfig{Aggregator: aggregatorDeps})
-
 	db, err := store.NewSQLite(context.Background(), cfg.SQLite.DSN)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
+	jobDeps := jobs.NewDependencies(&jobs.DependenciesConfig{DB: db, Aggregator: aggregatorDeps})
 
 	badgerDB, err := store.NewBadger(cfg.Badger.Dir)
 	if err != nil {
@@ -91,6 +90,7 @@ func runHTTPServer() error {
 		Readiness:        readinessHandler(db, badgerDB),
 		Example:          exampleDeps.HandleExample,
 		JobSearch:        jobDeps.HandleSearch,
+		JobInsights:      jobDeps.HandleInsights,
 	}).New()
 
 	httpServer := &http.Server{

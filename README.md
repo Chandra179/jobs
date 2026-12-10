@@ -98,6 +98,22 @@ Skills and responsibility themes each count at most once per posting ID. The
 report covers listings observed in the configured feed batches. Previously
 observed listings remain in the report as feeds roll over.
 
+`GET /jobs/insights` reads saved daily summaries from the server's SQLite
+database. Use the same `SQLITE_DSN` for the server and the refresh command.
+
+```sh
+curl 'http://localhost:8080/jobs/insights?search_key=software-engineer&posted_from=2026-12-08&posted_to=2026-12-09&page=1&page_size=30'
+```
+
+- `search_key` is required. The supported key is `software-engineer`.
+- `posted_from` and `posted_to` are optional inclusive UTC dates in
+  `YYYY-MM-DD` format. The endpoint returns dated rows for trend charts.
+- `page` starts at 1. `page_size` defaults to 30 and accepts 1–100.
+  Pagination counts saved days within the requested range.
+- `days` is ordered newest first. Each row contains `post_date`, the saved
+  `payload`, and `updated_at`, the time its summary last changed. A range with
+  no saved days returns an empty array.
+
 ### Frontend
 
 Install dependencies and start Vite:
