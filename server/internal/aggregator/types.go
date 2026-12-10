@@ -5,24 +5,25 @@ import "time"
 // Job describes an individual vendor listing in the shared search format.
 // URL is the source listing. ApplyURL is supplied when the vendor provides one.
 type Job struct {
-	PublishedAt       *time.Time  `json:"published_at,omitempty"`
-	ExpiresAt         *time.Time  `json:"expires_at,omitempty"`
-	Salary            *Salary     `json:"salary,omitempty"`
-	Experience        *Experience `json:"experience,omitempty"`
-	ID                string      `json:"id"`
-	Source            string      `json:"source"`
-	SourceID          string      `json:"source_id"`
-	Board             string      `json:"board,omitempty"`
-	Title             string      `json:"title"`
-	Company           string      `json:"company,omitempty"`
-	Location          string      `json:"location,omitempty"`
-	WorkplaceType     string      `json:"workplace_type,omitempty"`
-	EmploymentType    string      `json:"employment_type,omitempty"`
-	Description       string      `json:"description,omitempty"`
-	URL               string      `json:"url"`
-	ApplyURL          string      `json:"apply_url,omitempty"`
-	EligibleCountries []string    `json:"eligible_countries,omitempty"`
-	Tags              []string    `json:"tags,omitempty"`
+	PublishedAt         *time.Time  `json:"published_at,omitempty"`
+	ExpiresAt           *time.Time  `json:"expires_at,omitempty"`
+	Salary              *Salary     `json:"salary,omitempty"`
+	Experience          *Experience `json:"experience,omitempty"`
+	ID                  string      `json:"id"`
+	Source              string      `json:"source"`
+	SourceID            string      `json:"source_id"`
+	Board               string      `json:"board,omitempty"`
+	Title               string      `json:"title"`
+	Company             string      `json:"company,omitempty"`
+	Location            string      `json:"location,omitempty"`
+	WorkplaceType       string      `json:"workplace_type,omitempty"`
+	EmploymentType      string      `json:"employment_type,omitempty"`
+	Description         string      `json:"description,omitempty"`
+	DescriptionSections string      `json:"-"`
+	URL                 string      `json:"url"`
+	ApplyURL            string      `json:"apply_url,omitempty"`
+	EligibleCountries   []string    `json:"eligible_countries,omitempty"`
+	Tags                []string    `json:"tags,omitempty"`
 }
 
 type Experience struct {

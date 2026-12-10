@@ -1,0 +1,223 @@
+package processor
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Chandra179/lux/server/internal/aggregator"
+)
+
+const unknownDate = "unknown"
+const examplesPerTheme = 2
+
+type DailyRow struct {
+	SearchKey string          `json:"search_key"`
+	PostDate  string          `json:"post_date"`
+	Payload   json.RawMessage `json:"payload"`
+}
+
+type dailyPayload struct {
+	SkillCounts                       map[string]int            `json:"skill_counts"`
+	Responsibilities                  map[string]responsibility `json:"responsibilities"`
+	TotalPosts                        int                       `json:"total_posts"`
+	PostsWithDescription              int                       `json:"posts_with_description"`
+	PostsWithResponsibilityCandidates int                       `json:"posts_with_responsibility_candidates"`
+	PostsMatchingTrackedThemes        int                       `json:"posts_matching_tracked_themes"`
+}
+
+type responsibility struct {
+	Examples []example `json:"examples"`
+	Posts    int       `json:"posts"`
+}
+
+type example struct {
+	PostingID string `json:"posting_id"`
+	Excerpt   string `json:"excerpt"`
+	SourceURL string `json:"source_url"`
+}
+
+type observation struct {
+	SourceURL string `json:"source_url"`
+	PostingSignals
+}
+
+// UpdateDaily records new observations and rebuilds daily rollups in one
+// transaction. It retains previously observed listings when feeds roll over.
+func UpdateDaily(ctx context.Context, db *sql.DB, searchKey string, jobs []aggregator.Job) error {
+	if searchKey != SoftwareEngineer {
+		return fmt.Errorf("unknown job insights search key %q", searchKey)
+	}
+	type postingRow struct {
+		id, date, payload string
+	}
+	var postings []postingRow
+	seen := make(map[string]struct{})
+	for _, job := range jobs {
+		// Some feeds append " @ Company" to the role title.
+		title, _, _ := strings.Cut(job.Title, " @ ")
+		if !softwareEngineerTitle.MatchString(title) {
+			continue
+		}
+		if job.ID == "" {
+			return fmt.Errorf("cannot store job insights for a posting without an ID")
+		}
+		if _, exists := seen[job.ID]; exists {
+			continue
+		}
+		seen[job.ID] = struct{}{}
+		date := unknownDate
+		if job.PublishedAt != nil {
+			date = job.PublishedAt.UTC().Format(time.DateOnly)
+		}
+		payload, err := json.Marshal(observation{SourceURL: job.URL, PostingSignals: Process(job)})
+		if err != nil {
+			return fmt.Errorf("encode posting %q: %w", job.ID, err)
+		}
+		postings = append(postings, postingRow{job.ID, date, string(payload)})
+	}
+	if len(postings) == 0 {
+		return nil
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin job insights update: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, posting := range postings {
+		if _, execErr := tx.ExecContext(ctx, upsertPosting, searchKey, posting.id, posting.date, posting.payload); execErr != nil {
+			return fmt.Errorf("save observation for posting %q: %w", posting.id, execErr)
+		}
+	}
+
+	days, err := summarizeDays(ctx, tx, searchKey)
+	if err != nil {
+		return err
+	}
+	for day, data := range days {
+		payload, err := json.Marshal(data)
+		if err != nil {
+			return fmt.Errorf("encode job insights for %s: %w", day, err)
+		}
+		if _, err := tx.ExecContext(ctx, upsertDaily, searchKey, day, string(payload)); err != nil {
+			return fmt.Errorf("save job insights for %s: %w", day, err)
+		}
+	}
+
+	// A corrected publication date may leave a previously saved bucket empty.
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM job_insights_daily
+		WHERE search_key = ?
+		  AND post_date NOT IN (SELECT post_date FROM job_insights_postings WHERE search_key = ?)
+	`, searchKey, searchKey); err != nil {
+		return fmt.Errorf("remove empty job insights dates: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit job insights: %w", err)
+	}
+	return nil
+}
+
+const upsertPosting = `
+	INSERT INTO job_insights_postings (search_key, posting_id, post_date, observation)
+	VALUES (?, ?, ?, ?)
+	ON CONFLICT (search_key, posting_id) DO UPDATE SET
+		post_date = COALESCE(NULLIF(excluded.post_date, 'unknown'), job_insights_postings.post_date),
+		observation = CASE WHEN json_extract(excluded.observation, '$.has_description')
+			THEN excluded.observation ELSE job_insights_postings.observation END
+`
+
+const upsertDaily = `
+	INSERT INTO job_insights_daily (search_key, post_date, payload)
+	VALUES (?, ?, ?)
+	ON CONFLICT (search_key, post_date) DO UPDATE SET
+		payload = excluded.payload,
+		updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+	WHERE job_insights_daily.payload <> excluded.payload
+`
+
+func summarizeDays(ctx context.Context, tx *sql.Tx, searchKey string) (map[string]*dailyPayload, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT post_date, posting_id, observation FROM job_insights_postings
+		WHERE search_key = ? ORDER BY post_date, posting_id
+	`, searchKey)
+	if err != nil {
+		return nil, fmt.Errorf("read job insights observations: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	days := make(map[string]*dailyPayload)
+	for rows.Next() {
+		var day, id, data string
+		if err := rows.Scan(&day, &id, &data); err != nil {
+			return nil, fmt.Errorf("scan job insights observation: %w", err)
+		}
+		var item observation
+		if err := json.Unmarshal([]byte(data), &item); err != nil {
+			return nil, fmt.Errorf("decode observation for posting %q: %w", id, err)
+		}
+		if days[day] == nil {
+			days[day] = &dailyPayload{
+				SkillCounts:      make(map[string]int),
+				Responsibilities: make(map[string]responsibility),
+			}
+		}
+		days[day].add(id, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate job insights observations: %w", err)
+	}
+	return days, nil
+}
+
+func (data *dailyPayload) add(id string, item observation) {
+	data.TotalPosts++
+	if item.HasDescription {
+		data.PostsWithDescription++
+	}
+	if item.HasResponsibilityCandidates {
+		data.PostsWithResponsibilityCandidates++
+	}
+	if len(item.Responsibilities) != 0 {
+		data.PostsMatchingTrackedThemes++
+	}
+	for _, skill := range item.Skills {
+		data.SkillCounts[skill]++
+	}
+	for theme, excerpt := range item.Responsibilities {
+		stat := data.Responsibilities[theme]
+		stat.Posts++
+		if len(stat.Examples) < examplesPerTheme {
+			stat.Examples = append(stat.Examples, example{PostingID: id, Excerpt: excerpt, SourceURL: item.SourceURL})
+		}
+		data.Responsibilities[theme] = stat
+	}
+}
+
+// ReadDaily returns the exact JSON payloads persisted for a search key.
+func ReadDaily(ctx context.Context, db *sql.DB, searchKey string) ([]DailyRow, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT post_date, payload FROM job_insights_daily WHERE search_key = ?
+		ORDER BY (post_date = 'unknown'), post_date DESC
+	`, searchKey)
+	if err != nil {
+		return nil, fmt.Errorf("read daily job insights: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	result := make([]DailyRow, 0)
+	for rows.Next() {
+		var day, payload string
+		if err := rows.Scan(&day, &payload); err != nil {
+			return nil, fmt.Errorf("scan daily job insights: %w", err)
+		}
+		result = append(result, DailyRow{SearchKey: searchKey, PostDate: day, Payload: json.RawMessage(payload)})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate daily job insights: %w", err)
+	}
+	return result, nil
+}

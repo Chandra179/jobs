@@ -84,6 +84,20 @@ If one feed fails, the endpoint can still return jobs from the other feeds. Its
 status is `stale` if it has cached data less than 24 hours old, or `unavailable`
 otherwise. If no feed is available, the endpoint returns HTTP 502.
 
+### Daily job insights
+
+```sh
+make migrate-up SQLITE_DSN=lux.db
+SQLITE_DSN=lux.db go run ./server/cmd/job-insights -search-key software-engineer
+```
+
+The command collects the configured job feeds, updates SQLite, and prints the
+saved rows. Each `job_insights_daily` row has one search key, a UTC posting
+date (or `unknown`), and a JSON payload with counts and source excerpts.
+Skills and responsibility themes each count at most once per posting ID. The
+report covers listings observed in the configured feed batches. Previously
+observed listings remain in the report as feeds roll over.
+
 ### Frontend
 
 Install dependencies and start Vite:

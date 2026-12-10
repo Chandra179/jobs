@@ -36,6 +36,7 @@ func normalizeFeed(source string, format client.Format, body []byte) ([]Job, err
 			}
 			var experienceText string
 			job.Description, experienceText = descriptions(entry.Summary)
+			job.DescriptionSections = experienceText
 			job.Experience = extractExperience(job.Title, experienceText, nil)
 			for _, link := range entry.Links {
 				if link.Rel == "" || link.Rel == "alternate" {
@@ -83,6 +84,7 @@ func normalizeFeed(source string, format client.Format, body []byte) ([]Job, err
 		}
 		var experienceText string
 		job.Description, experienceText = descriptions(description)
+		job.DescriptionSections = experienceText
 		if source == "we-work-remotely" {
 			job.WorkplaceType = "remote"
 			if company, title, ok := strings.Cut(item.Title, ": "); ok {

@@ -90,7 +90,7 @@ func salaryAmount(value string) *float64 {
 func descriptions(parts ...string) (string, string) {
 	var display, evidence []string
 	for _, part := range parts {
-		blocks := descriptionBlocks(part)
+		blocks := DescriptionBlocks(part)
 		if text := strings.Join(strings.Fields(blocks), " "); text != "" {
 			display = append(display, text)
 			evidence = append(evidence, blocks)
@@ -99,7 +99,8 @@ func descriptions(parts ...string) (string, string) {
 	return strings.Join(display, "\n\n"), strings.Join(evidence, "\n")
 }
 
-func descriptionBlocks(markup string) string {
+// DescriptionBlocks removes markup while preserving section and list breaks.
+func DescriptionBlocks(markup string) string {
 	if markup == "" {
 		return ""
 	}

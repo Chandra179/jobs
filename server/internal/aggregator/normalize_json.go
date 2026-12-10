@@ -277,6 +277,7 @@ func normalizeRecord(source, board string, r record, defaults record) (Job, bool
 	if len(htmlParts) > 0 {
 		job.Description, experienceText = descriptions(htmlParts...)
 	}
+	job.DescriptionSections = experienceText
 	job.Experience = extractExperience(job.Title, experienceText, structuredExperience(r))
 	return finishJob(source, board, job)
 }
