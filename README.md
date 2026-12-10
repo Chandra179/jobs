@@ -1,6 +1,6 @@
-## Lux
+## Jobs
 
-Lux contains a Go API server and a React frontend.
+Jobs contains a Go API server and a React frontend.
 
 ### Backend
 
@@ -10,6 +10,10 @@ make run
 
 The API listens on `http://localhost:8080`. Health, readiness, and Swagger are
 available at `/health`, `/ready`, and `/swagger/index.html`.
+
+The default SQLite file is `jobs.db` and the default Badger directory is
+`jobs/`. Set `SQLITE_DSN` and `BADGER_DIR` to your existing storage paths
+when starting the renamed server with existing data.
 
 ### Job search
 
@@ -87,8 +91,8 @@ otherwise. If no feed is available, the endpoint returns HTTP 502.
 ### Daily job insights
 
 ```sh
-make migrate-up SQLITE_DSN=lux.db
-SQLITE_DSN=lux.db go run ./server/cmd/job-insights -search-key software-engineer
+make migrate-up SQLITE_DSN=jobs.db
+SQLITE_DSN=jobs.db go run ./server/cmd/job-insights -search-key software-engineer
 ```
 
 The command collects the configured job feeds, updates SQLite, and prints the

@@ -6,24 +6,24 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/lux-server ./server/cmd/example
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/jobs-server ./server/cmd/example
 
 FROM docker.io/library/alpine:3.22
 
-RUN addgroup -S lux \
-    && adduser -S -G lux lux \
+RUN addgroup -S jobs \
+    && adduser -S -G jobs jobs \
     && mkdir -p /data \
-    && chown lux:lux /data
+    && chown jobs:jobs /data
 
 WORKDIR /app
-COPY --from=build --chown=lux:lux /out/lux-server /app/lux-server
-COPY --from=build --chown=lux:lux /src/server/config /app/server/config
+COPY --from=build --chown=jobs:jobs /out/jobs-server /app/jobs-server
+COPY --from=build --chown=jobs:jobs /src/server/config /app/server/config
 
 ENV APP_ENVIRONMENT=prd \
-    SQLITE_DSN=/data/lux.db \
-    BADGER_DIR=/data/lux
+    SQLITE_DSN=/data/jobs.db \
+    BADGER_DIR=/data/jobs
 
 EXPOSE 8080
 VOLUME ["/data"]
-USER lux
-ENTRYPOINT ["/app/lux-server"]
+USER jobs
+ENTRYPOINT ["/app/jobs-server"]

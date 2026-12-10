@@ -8,7 +8,7 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/Chandra179/lux/server/client"
+	"github.com/Chandra179/jobs/server/client"
 )
 
 func (d *dependencies) Collect(ctx context.Context, source string) (Snapshot, error) {

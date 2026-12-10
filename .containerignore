@@ -8,6 +8,6 @@ web
 docs
 *.db
 *.db-*
-lux
+jobs
 badger
 .env

@@ -88,7 +88,7 @@ func (client Client) fetch(ctx context.Context, endpoint endpoint, options Optio
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
-	req.Header.Set("User-Agent", "Lux-Job-Client/1.0")
+	req.Header.Set("User-Agent", "Jobs-Job-Client/1.0")
 	if endpoint.source.Format == JSON {
 		req.Header.Set("Accept", "application/json")
 	} else {

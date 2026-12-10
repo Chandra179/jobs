@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Chandra179/lux/server/internal/aggregator"
+	"github.com/Chandra179/jobs/server/internal/aggregator"
 )
 
 var experienceQuery = regexp.MustCompile(`(?i)(?:^|[\s,])(?:(with|requiring|requires|having)\s+)?(?:(at\s+least|minimum(?:\s+of)?)\s+)?([0-9]+(?:\.[0-9]{1,2})?)\s*(\+)?\s*(years?|yrs?|y|months?|mos?|exp(?:erience)?)\.?(?:\s*(\+))?(?:\s+(?:of\s+)?(?:(?:work|professional)\s+)?experience)?\s*$`)

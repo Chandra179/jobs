@@ -15,14 +15,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Chandra179/lux/server/config"
-	"github.com/Chandra179/lux/server/internal/aggregator"
-	"github.com/Chandra179/lux/server/internal/example"
-	"github.com/Chandra179/lux/server/internal/jobs"
-	"github.com/Chandra179/lux/server/logger"
-	"github.com/Chandra179/lux/server/middleware"
-	"github.com/Chandra179/lux/server/router"
-	"github.com/Chandra179/lux/server/store"
+	"github.com/Chandra179/jobs/server/config"
+	"github.com/Chandra179/jobs/server/internal/aggregator"
+	"github.com/Chandra179/jobs/server/internal/example"
+	"github.com/Chandra179/jobs/server/internal/jobs"
+	"github.com/Chandra179/jobs/server/logger"
+	"github.com/Chandra179/jobs/server/middleware"
+	"github.com/Chandra179/jobs/server/router"
+	"github.com/Chandra179/jobs/server/store"
 )
 
 // RunHttpServer starts the configured HTTP server and blocks until it receives

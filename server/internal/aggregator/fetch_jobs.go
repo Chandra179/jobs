@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/Chandra179/lux/server/client"
+	"github.com/Chandra179/jobs/server/client"
 )
 
 const maxJobDetails = 10

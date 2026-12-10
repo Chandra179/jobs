@@ -6,8 +6,8 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     env:
-      SQLITE_DSN: lux.db
-      BADGER_DIR: lux
+      SQLITE_DSN: jobs.db
+      BADGER_DIR: jobs
     steps:
       - uses: actions/checkout@v4
 

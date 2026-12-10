@@ -1,4 +1,4 @@
-module github.com/Chandra179/lux
+module github.com/Chandra179/jobs
 
 go 1.26.5
 

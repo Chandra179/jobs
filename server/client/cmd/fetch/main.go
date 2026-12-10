@@ -8,7 +8,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/Chandra179/lux/server/client"
+	"github.com/Chandra179/jobs/server/client"
 )
 
 func main() {

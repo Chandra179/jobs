@@ -3,7 +3,7 @@ package jobs
 import (
 	"time"
 
-	"github.com/Chandra179/lux/server/internal/aggregator"
+	"github.com/Chandra179/jobs/server/internal/aggregator"
 )
 
 type searchRequest struct {

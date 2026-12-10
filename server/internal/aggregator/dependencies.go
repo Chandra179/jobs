@@ -11,7 +11,7 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/Chandra179/lux/server/client"
+	"github.com/Chandra179/jobs/server/client"
 )
 
 const defaultSources = "jobicy,himalayas,remotive,remote-ok,we-work-remotely,greenhouse:stripe," +

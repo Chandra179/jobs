@@ -10,9 +10,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/Chandra179/lux/server/internal/aggregator"
-	"github.com/Chandra179/lux/server/internal/processor"
-	"github.com/Chandra179/lux/server/store"
+	"github.com/Chandra179/jobs/server/internal/aggregator"
+	"github.com/Chandra179/jobs/server/internal/processor"
+	"github.com/Chandra179/jobs/server/store"
 )
 
 func main() {
@@ -43,7 +43,7 @@ func run(searchKey string) error {
 	}
 	dsn := os.Getenv("SQLITE_DSN")
 	if dsn == "" {
-		dsn = "lux.db"
+		dsn = "jobs.db"
 	}
 	db, err := store.NewSQLite(ctx, dsn)
 	if err != nil {

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Chandra179/lux/server/client"
+	"github.com/Chandra179/jobs/server/client"
 )
 
 func TestCollectSharesRefreshAndKeepsLastGoodSnapshot(t *testing.T) {
