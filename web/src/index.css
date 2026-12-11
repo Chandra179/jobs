@@ -337,7 +337,7 @@
 .secondary-action:disabled { opacity: .5; cursor: default; }
 .job-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; color: var(--muted-ink); font-size: .78rem; }
 .job-description { white-space: pre-wrap; overflow-wrap: anywhere; }
-.job-description p + p { margin-top: .85em; }
+.job-description p + :is(p, ul, ol), .job-description :is(ul, ol) + p { margin-top: .85em; }
 .job-description h4, .job-description h5 { margin: 16px 0 4px; color: var(--ink); font-size: .85rem; line-height: 1.4; }
 .job-description h4 { font-weight: 800; }
 .job-description h5 { font-weight: 700; }
@@ -378,6 +378,8 @@
 .detail-section h3 { margin: 0 0 6px; font-size: .93rem; font-weight: 800; }
 .detail-section p, .detail-section li { color: var(--muted-ink); font-size: .85rem; line-height: 1.61; }
 .detail-section ul:not(.job-tags) { padding-left: 18px; list-style: disc; }
+.detail-section ol { padding-left: 18px; list-style: decimal; }
+.job-description li > :is(ul, ol) { margin-top: 4px; }
 .detail-section li + li { margin-top: 4px; }
 .detail-section .job-tags { display: flex; flex-wrap: wrap; gap: 5px; list-style: none; }
 .detail-section .job-tags li { margin: 0; padding: 3px 7px; border-radius: 5px; background: var(--wash); color: #285740; font-size: .73rem; font-weight: 700; }

@@ -8,7 +8,7 @@ import type { Job, SearchResult, Workplace } from "@/api/jobs"
 import { useApiQuery } from "@/api/use-api-query"
 import type { Workspace } from "@/components/app-shell"
 import { RequestStatus } from "@/components/request-status"
-import { jobDescriptionBlocks } from "@/lib/job-description"
+import { jobDescriptionBlocks, type DescriptionList } from "@/lib/job-description"
 import { dateLabel, sourceLink } from "@/lib/job-display"
 
 const workplaceLabels: Record<Workplace, string> = { remote: "Remote", hybrid: "Hybrid", onsite: "On-site" }
@@ -29,6 +29,20 @@ function CompanyMark({ job }: { job: Job }) {
   return <span className={"company-mark " + color} aria-hidden="true">{Array.from(name)[0]?.toUpperCase()}</span>
 }
 
+function JobDescriptionList({ list }: { list: DescriptionList }) {
+  const List = list.kind
+  return (
+    <List start={list.items[0].number}>
+      {list.items.map(({ text, number, lists }, index) => (
+        <li key={index} value={number}>
+          {text}
+          {lists.map((child, childIndex) => <JobDescriptionList key={childIndex} list={child} />)}
+        </li>
+      ))}
+    </List>
+  )
+}
+
 function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; toggleSaved: () => void }) {
   const source = sourceLink(job.url)
   const apply = sourceLink(job.apply_url)
@@ -36,7 +50,7 @@ function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; togg
   const workplace = job.workplace_type && workplaceLabels[job.workplace_type]
   const pay = job.salary
   const salary = pay && (pay.text || [pay.currency, [pay.min, pay.max].filter((value) => value !== undefined).join(" – "), pay.period].filter(Boolean).join(" "))
-  const description = jobDescriptionBlocks(job.description ?? "", job.description_headings)
+  const description = jobDescriptionBlocks(job.description_formatted ?? job.description ?? "", job.description_headings, job.description_formatted !== undefined)
 
   return (
     <>
@@ -64,7 +78,11 @@ function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; togg
       <section className="detail-section">
         <h3>Job description</h3>
         <div className="job-description">
-          {description.length ? description.map(({ kind: Block, text }, index) => <Block key={index}>{text}</Block>)
+          {description.length ? description.map((block, index) => {
+            if ("items" in block) return <JobDescriptionList key={index} list={block} />
+            const Block = block.kind
+            return <Block key={index}>{block.text}</Block>
+          })
             : <p>This source did not include a description.</p>}
         </div>
       </section>
