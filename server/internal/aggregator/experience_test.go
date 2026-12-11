@@ -89,7 +89,7 @@ func TestNormalizeLeverQualifications(t *testing.T) {
 		t.Fatal(err)
 	}
 	job, ok := normalizeRecord("lever", "example", row, nil)
-	const wantDescription = "Build dependable systems.\nWork with a small team.\n\nPreferred qualifications\n5 years of experience\n\nWhat We Require\n3 years of software engineering experience Go & SQLite"
+	const wantDescription = "Build dependable systems.\nWork with a small team.\n\nPreferred qualifications\n5 years of experience\n\nWhat We Require\n3 years of software engineering experience\n\nGo & SQLite"
 	if !ok || job.Description != wantDescription {
 		t.Fatalf("unexpected Lever description: %q", job.Description)
 	}

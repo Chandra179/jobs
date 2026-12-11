@@ -164,7 +164,10 @@ export function postingIdentity(feed: Feed, row: VendorRecord) {
 
 function descriptions(parts: string[]) {
   const evidence = parts.map(descriptionBlocks).filter((part) => part.trim())
-  return { description: evidence.map((part) => part.trim().replace(/\s+/gu, " ")).join("\n\n"), blocks: evidence.join("\n") }
+  const description = evidence.map((part) => part.split(/\r\n?|\n/u)
+    .map((line) => line.trim().replace(/\s+/gu, " "))
+    .join("\n").replace(/\n{3,}/gu, "\n\n").trim()).join("\n\n")
+  return { description, blocks: evidence.join("\n") }
 }
 
 export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<ReturnType<typeof postingIdentity>>, defaults: VendorRecord) {

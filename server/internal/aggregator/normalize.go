@@ -2,6 +2,7 @@ package aggregator
 
 import (
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -87,11 +88,17 @@ func salaryAmount(value string) *float64 {
 	return &amount
 }
 
+var extraDescriptionBreaks = regexp.MustCompile(`\n{3,}`)
+
 func descriptions(parts ...string) (string, string) {
 	var display, evidence []string
 	for _, part := range parts {
 		blocks := DescriptionBlocks(part)
-		if text := strings.Join(strings.Fields(blocks), " "); text != "" {
+		lines := strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(blocks), "\n")
+		for i, line := range lines {
+			lines[i] = strings.Join(strings.Fields(line), " ")
+		}
+		if text := strings.TrimSpace(extraDescriptionBreaks.ReplaceAllString(strings.Join(lines, "\n"), "\n\n")); text != "" {
 			display = append(display, text)
 			evidence = append(evidence, blocks)
 		}
