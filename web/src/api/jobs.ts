@@ -1,0 +1,40 @@
+export type Workplace = "remote" | "hybrid" | "onsite"
+
+export type Job = {
+  id: string
+  source: string
+  board?: string
+  title: string
+  company?: string
+  location?: string
+  workplace_type?: Workplace
+  employment_type?: string
+  description?: string
+  published_at?: string
+  url: string
+  apply_url?: string
+  tags?: string[]
+  eligible_countries?: string[]
+  salary?: { min?: number; max?: number; currency?: string; period?: string; text?: string }
+  experience?: { minimum_required_months?: number }
+}
+
+export type SearchResult = {
+  jobs: Job[]
+  sources: { status: string }[] | null
+  pagination: { page: number; page_size: number; total: number; total_pages: number; has_next: boolean }
+}
+
+export type InsightExample = { posting_id: string; excerpt: string; source_url: string }
+
+export type InsightsResult = {
+  days: {
+    post_date: string
+    payload: {
+      total_posts: number
+      posts_matching_tracked_themes: number
+      skill_counts: Record<string, number>
+      responsibilities: Record<string, { posts: number; examples: InsightExample[] }>
+    }
+  }[]
+}

@@ -1,69 +1,219 @@
-import { ArrowRight, Boxes, Code2, Server } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, Code2 } from "lucide-react"
+import { Link } from "react-router-dom"
 
-import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import type { InsightsResult } from "@/api/jobs"
+import { useApiQuery } from "@/api/use-api-query"
+import { RequestStatus } from "@/components/request-status"
+import { dateLabel, skillLabel, sourceLink, themeLabels, trendDates } from "@/lib/job-display"
 
-const foundations = [
-  {
-    icon: Code2,
-    title: "React + Vite",
-    description: "Fast local development with a type-safe React foundation.",
-  },
-  {
-    icon: Boxes,
-    title: "shadcn/ui",
-    description: "Composable interface primitives that stay in your codebase.",
-  },
-  {
-    icon: Server,
-    title: "Go API",
-    description: "A typed API layer is ready for the Jobs server endpoints.",
-  },
-]
+const periods = [7, 14, 30] as const
+type Period = (typeof periods)[number]
 
 export function HomePage() {
+  const { data, error, loading, retry } = useApiQuery<InsightsResult>(
+    "/jobs/insights?search_key=software-engineer&page_size=30",
+  )
+  const latest = data?.days[0]?.post_date
+
   return (
-    <div className="space-y-10">
-      <section className="max-w-3xl space-y-5">
-        <p className="text-sm font-medium text-primary">Jobs platform</p>
-        <h1 className="text-4xl font-semibold tracking-tight sm:text-6xl">
-          A bright foundation for building with clarity.
-        </h1>
-        <p className="max-w-2xl text-lg text-muted-foreground">
-          The Jobs frontend is ready for pages, reusable components, and a typed
-          connection to the Go server.
-        </p>
-        <Button>
-          Start building <ArrowRight className="size-4" />
-        </Button>
+    <div className="insights-page">
+      <section className="insights-masthead" aria-labelledby="insights-title">
+        <div className="masthead-copy">
+          <h1 id="insights-title">Market insights</h1>
+          <p>See which skills and responsibilities employers ask for in software engineering.</p>
+          <Link className="masthead-link" to="/jobs">Browse jobs <ArrowRight size={16} /></Link>
+        </div>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-3" aria-label="Frontend foundation">
-        {foundations.map((foundation) => {
-          const Icon = foundation.icon
-
-          return (
-            <Card key={foundation.title}>
-              <CardHeader>
-                <div className="mb-2 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <Icon className="size-5" />
-                </div>
-                <CardTitle>{foundation.title}</CardTitle>
-                <CardDescription>{foundation.description}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="h-1 w-16 rounded-full bg-primary/20" />
-              </CardContent>
-            </Card>
-          )
-        })}
-      </section>
+      {loading && <RequestStatus title="Loading market insights…" />}
+      {error && <RequestStatus title="Could not load market insights" error={error} retry={retry} />}
+      {data && !latest && (
+        <section className="insights-panel job-empty">
+          <h2>No daily insights yet</h2>
+          <p>Software engineering trends will appear after the first insights refresh.</p>
+        </section>
+      )}
+      {data && latest && <InsightsDashboard key={latest} latest={latest} rows={data.days} />}
     </div>
+  )
+}
+
+function InsightsDashboard({ latest, rows }: { latest: string; rows: InsightsResult["days"] }) {
+  const [period, setPeriod] = useState<Period>(7)
+  const [selectedDate, setSelectedDate] = useState(latest)
+  const chartViewport = useRef<HTMLDivElement>(null)
+  const activeBar = useRef<HTMLButtonElement>(null)
+  const dates = trendDates(latest, period)
+  const byDate = new Map(rows.map((row) => [row.post_date, row.payload]))
+  const days = dates.flatMap((date) => {
+    const day = byDate.get(date)
+    return day ? [day] : []
+  })
+  const selected = byDate.get(selectedDate)
+  const maxPosts = Math.max(15, Math.ceil(Math.max(...days.map((day) => day.total_posts)) / 15) * 15)
+  const dateRange = dateLabel(dates[0], dates[0].slice(0, 4) !== latest.slice(0, 4) ? { month: "short", day: "numeric", year: "numeric" } : undefined)
+    + " – " + dateLabel(latest, { month: "short", day: "numeric", year: "numeric" })
+  const postings = days.reduce((sum, day) => sum + day.total_posts, 0)
+  const responsibilityMatches = days.reduce((sum, day) => sum + day.posts_matching_tracked_themes, 0)
+  const skillsSeen = new Set(days.flatMap((day) => Object.keys(day.skill_counts))).size
+  const topSkills = Object.entries(selected?.skill_counts ?? {})
+    .sort(([skillA, a], [skillB, b]) => b - a || skillLabel(skillA).localeCompare(skillLabel(skillB)))
+    .slice(0, 6)
+  const focusDate = dateLabel(selectedDate)
+  const selectedIndex = dates.indexOf(selectedDate)
+  const responsibilities = Object.entries(selected?.responsibilities ?? {})
+    .sort(([keyA, a], [keyB, b]) => b.posts - a.posts || keyA.localeCompare(keyB))
+
+  useEffect(() => {
+    const viewport = chartViewport.current
+    const bar = activeBar.current
+    if (!viewport || !bar) return
+    const view = viewport.getBoundingClientRect()
+    const target = bar.getBoundingClientRect()
+    if (target.left < view.left || target.right > view.right) {
+      viewport.scrollLeft += target.left - view.left - (view.width - target.width) / 2
+    }
+  }, [period, selectedDate])
+
+  function changePeriod(next: Period) {
+    setPeriod(next)
+    if (!trendDates(latest, next).includes(selectedDate)) setSelectedDate(latest)
+  }
+
+  return (
+    <>
+      <div className="insights-toolbar">
+        <div className="cohort">
+          <span className="cohort-icon"><Code2 size={17} aria-hidden="true" /></span>
+          <div className="cohort-label">
+            <strong>Software engineer</strong>
+            <span><CalendarDays size={13} aria-hidden="true" />{dateRange}</span>
+          </div>
+        </div>
+        <div className="period-switch" role="group" aria-label="Date range">
+          {periods.map((value) => (
+            <button key={value} type="button" aria-pressed={period === value} onClick={() => changePeriod(value)}>
+              {value} days
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <dl className="snapshot-metrics">
+        <div>
+          <dt>Postings analyzed</dt>
+          <dd>{postings}</dd>
+        </div>
+        <div>
+          <dt>Skills mentioned</dt>
+          <dd>{skillsSeen}</dd>
+        </div>
+        <div>
+          <dt>Posts with matched duties</dt>
+          <dd>{responsibilityMatches}</dd>
+        </div>
+      </dl>
+
+      <div className="insights-grid">
+        <section className="insights-panel activity-panel" aria-labelledby="activity-title">
+          <div className="panel-heading">
+            <div>
+              <h2 id="activity-title">Posting activity</h2>
+              <p>Postings by publication date · UTC</p>
+            </div>
+            <span className="chart-key"><span />Postings</span>
+          </div>
+          <div className="chart" aria-label="Daily posting activity">
+            <div className="chart-ticks" aria-hidden="true">
+              {[maxPosts, Math.round(maxPosts * 2 / 3), Math.round(maxPosts / 3), 0].map((tick) => <span key={tick}>{tick}</span>)}
+            </div>
+            <div className="chart-viewport" ref={chartViewport}>
+              <div className="chart-main" style={{ minWidth: dates.length * 26 - 2 }}>
+                <div className="chart-grid" aria-hidden="true"><i /><i /><i /><i /></div>
+                <div className="chart-bars" style={{ gridTemplateColumns: "repeat(" + dates.length + ", minmax(0, 1fr))" }}>
+                  {dates.map((date) => {
+                    const count = byDate.get(date)?.total_posts
+                    const selectedBar = date === selectedDate
+                    const label = dateLabel(date) + (count === undefined ? ", no saved summary" : ", " + count + " postings")
+                    return (
+                      <button
+                        key={date} className="chart-day" type="button" title={label} aria-label={label}
+                        aria-pressed={selectedBar} onClick={() => setSelectedDate(date)} ref={selectedBar ? activeBar : null}
+                      >
+                        <span className="chart-bar" style={{ height: count === undefined ? 2 : Math.max(3, count / maxPosts * 100) + "%" }}>
+                          {selectedBar && count !== undefined && <span className="bar-value">{count}</span>}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="chart-dates" aria-hidden="true" style={{ gridTemplateColumns: "repeat(" + dates.length + ", minmax(0, 1fr))" }}>
+                  {dates.map((date, i) => (
+                    <span key={date} data-selected={date === selectedDate} data-major={(i === 0 || i === dates.length - 1 || i % (period === 30 ? 5 : 2) === 0) && Math.abs(i - selectedIndex) > 1}>
+                      {dateLabel(date, period === 7 ? { month: "short", day: "numeric" } : { day: "numeric" })}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+          <p className="chart-caption">
+            Select a date to inspect its skills and responsibilities.
+            <span className="chart-scroll-hint" data-period={period}> Scroll to see more dates.</span>
+          </p>
+        </section>
+
+        <section className="insights-panel skills-panel" aria-labelledby="skills-title">
+          <div className="panel-heading">
+            <div>
+              <h2 id="skills-title">Top skills</h2>
+              <p>{focusDate} · {selected ? `${selected.total_posts} postings` : "No saved summary"}</p>
+            </div>
+          </div>
+          {topSkills.length > 0 && selected ? (
+            <ul className="skill-ranking">
+              {topSkills.map(([key, count]) => (
+                <li key={key}>
+                  <div><span>{skillLabel(key)}</span><strong>{count}</strong></div>
+                  <div className="skill-track" aria-hidden="true"><span style={{ width: count / selected.total_posts * 100 + "%" }} /></div>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="panel-empty">No skill counts saved for this date.</p>}
+        </section>
+      </div>
+
+      <section className="insights-panel responsibilities-panel" aria-labelledby="responsibilities-title">
+        <div className="panel-heading">
+          <div>
+            <h2 id="responsibilities-title">Common responsibilities</h2>
+            <p>{focusDate} · Open a theme to read its source examples.</p>
+          </div>
+        </div>
+        {responsibilities.length > 0 ? (
+          <div className="theme-list" key={selectedDate}>
+            {responsibilities.map(([key, item]) => (
+              <details className="theme-row" key={key}>
+                <summary>
+                  <span>{themeLabels[key] ?? key.replaceAll("-", " ")}</span>
+                  <strong>{item.posts} {item.posts === 1 ? "post" : "posts"}</strong>
+                  <ChevronDown size={16} className="theme-chevron" aria-hidden="true" />
+                </summary>
+                {item.examples.map((example) => {
+                  const source = sourceLink(example.source_url)
+                  return (
+                    <div className="source-example" key={example.posting_id}>
+                      <blockquote>{example.excerpt}</blockquote>
+                      {source && <a href={source} target="_blank" rel="noreferrer">View source <ArrowUpRight size={14} /></a>}
+                    </div>
+                  )
+                })}
+              </details>
+            ))}
+          </div>
+        ) : <p className="panel-empty">No responsibility examples saved for this date.</p>}
+      </section>
+    </>
   )
 }

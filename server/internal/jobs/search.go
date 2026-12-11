@@ -49,6 +49,9 @@ func (d *dependencies) search(ctx context.Context, request searchRequest) (searc
 		if company != "" && !strings.Contains(strings.ToLower(job.Company), company) {
 			continue
 		}
+		if request.WorkplaceType != "" && job.WorkplaceType != request.WorkplaceType {
+			continue
+		}
 		var title []string
 		if len(roleTerms) > 0 || len(terms) > 0 {
 			title = searchTokens(job.Title)

@@ -1,0 +1,168 @@
+import { indexToken, searchTokens } from "./terms.ts"
+import { feeds, type Database, type SQLValue } from "./types.ts"
+
+const staleAge = 24 * 60 * 60 * 1000
+const experienceQuery = /(?:^|[\s,])(?:(with|requiring|requires|having)\s+)?(?:(at\s+least|minimum(?:\s+of)?)\s+)?([0-9]+(?:\.[0-9]{1,2})?)\s*(\+)?\s*(years?|yrs?|y|months?|mos?|exp(?:erience)?)\.?(?:\s*(\+))?(?:\s+(?:of\s+)?(?:(?:work|professional)\s+)?experience)?\s*$/i
+
+export class QueryError extends Error {}
+
+function text(params: URLSearchParams, key: string, limit: number) {
+  const value = params.get(key) ?? ""
+  if (Array.from(value).length > limit) throw new QueryError(key + " exceeds " + limit + " characters")
+  return value
+}
+
+function integer(params: URLSearchParams, key: string, min: number, max: number) {
+  const value = params.get(key)
+  if (value === null || value === "") return undefined
+  const number = Number(value)
+  if (!/^[-+]?\d+$/.test(value) || !Number.isSafeInteger(number) || number < min || number > max) {
+    throw new QueryError(key + " must be an integer from " + min + " to " + max)
+  }
+  return number
+}
+
+function dateBounds(params: URLSearchParams) {
+  function day(key: string) {
+    const value = params.get(key) ?? ""
+    if (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+      !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value)) {
+      throw new QueryError("Use YYYY-MM-DD for dates")
+    }
+    return value
+  }
+  const from = day("posted_from")
+  const to = day("posted_to")
+  if (to && from > to) throw new QueryError("posted_from must be on or before posted_to")
+  return { from, to }
+}
+
+function pageBounds(params: URLSearchParams, defaultSize: number) {
+  const pageSize = integer(params, "page_size", 1, 100) ?? defaultSize
+  const page = integer(params, "page", 1, Number.MAX_SAFE_INTEGER) ?? 1
+  const offset = Math.min(Number.MAX_SAFE_INTEGER, (page - 1) * pageSize)
+  return { page, pageSize, offset }
+}
+
+function pagination(page: number, pageSize: number, total: number) {
+  const total_pages = Math.ceil(total / pageSize)
+  return { page, page_size: pageSize, total, total_pages, has_next: page < total_pages }
+}
+
+function experienceFilters(params: URLSearchParams) {
+  let query = text(params, "q", 200)
+  let candidate = integer(params, "candidate_experience_months", 0, 1200)
+  let required = integer(params, "min_required_experience_months", 0, 1200)
+  const match = experienceQuery.exec(query)
+  if (match) {
+    const [, verb, minimum, number, leading, unit, trailing] = match
+    const months = Number(number) * (unit.toLowerCase().startsWith("m") ? 1 : 12)
+    if (months > 1200) throw new QueryError("search experience must be between 0 and 1200 months")
+    if (minimum || leading || trailing || /^(?:requiring|requires)$/i.test(verb ?? "")) required ??= Math.ceil(months)
+    else candidate ??= Math.floor(months)
+    query = query.slice(0, match.index).trim()
+  }
+  if (required !== undefined && candidate !== undefined && required > candidate) {
+    throw new QueryError("min_required_experience_months must be at most candidate_experience_months when both are supplied")
+  }
+  return { query, candidate, required }
+}
+
+export async function search(db: Database, params: URLSearchParams, now = Date.now()) {
+  const { page, pageSize, offset } = pageBounds(params, 20)
+  const { from, to } = dateBounds(params)
+  const { query, candidate, required } = experienceFilters(params)
+  const company = text(params, "company", 100).trim().toLowerCase()
+  const title = searchTokens(text(params, "role", 100)).map(indexToken)
+  const source = text(params, "source", 50).trim()
+  const workplace = params.get("workplace_type") ?? ""
+  const sort = params.get("sort") ?? ""
+  if (source && !feeds.some((feed) => feed.source === source)) throw new QueryError("job source is not enabled: " + source)
+  if (workplace && !["remote", "hybrid", "onsite"].includes(workplace)) throw new QueryError("invalid workplace_type")
+  if (sort && sort !== "relevance" && sort !== "newest") throw new QueryError("invalid sort")
+
+  const terms = searchTokens(query).map(indexToken)
+  const fullText = [...new Set(terms)].concat([...new Set(title)].map((term) => "title_terms : " + term)).join(" AND ")
+  const useRank = terms.length > 0 && sort !== "newest"
+  const values: SQLValue[] = [now - staleAge, now]
+  const conditions = ["j.active = 1", "f.last_success > 0 AND (f.failed = 0 OR f.last_success > ?)",
+    "(j.expires_ms IS NULL OR j.expires_ms > ?)"]
+  function where(sql: string, value: SQLValue) {
+    conditions.push(sql)
+    values.push(value)
+  }
+  if (source) where("j.source = ?", source)
+  if (workplace) where("j.workplace = ?", workplace)
+  if (company) where("instr(j.company, ?) > 0", company)
+  if (from) where("j.post_date >= ?", from)
+  if (to) where("j.post_date <= ?", to)
+  if (candidate !== undefined) where("j.minimum_months <= ?", candidate)
+  if (required !== undefined) where("j.minimum_months >= ?", required)
+  if (fullText) where("job_search MATCH ?", fullText)
+  const matched = `
+    FROM jobs j JOIN feed_state f ON f.source = j.source
+    ${fullText ? "JOIN job_search ON job_search.rowid = j.rowid" : ""}
+    WHERE ${conditions.join(" AND ")}`
+  // Title phrase, title terms (including repeats), then distinct metadata
+  // terms. The same publication/ID tie-breaks apply to both sort modes.
+  const rank = useRank ? `
+    instr(' ' || j.title_terms || ' ', ?) > 0 DESC,
+    (SELECT count(*) FROM json_each(?) term
+      WHERE instr(' ' || j.title_terms || ' ', ' ' || term.value || ' ') > 0) DESC,
+    (SELECT count(DISTINCT term.value) FROM json_each(?) term
+      WHERE instr(' ' || j.title_terms || ' ', ' ' || term.value || ' ') = 0
+        AND instr(' ' || j.metadata_terms || ' ', ' ' || term.value || ' ') > 0) DESC,` : ""
+  const rankValues = useRank ? [" " + terms.join(" ") + " ", JSON.stringify(terms), JSON.stringify(terms)] : []
+  const [states, count, items] = await db.batch<{
+    source: string; last_success: number; failed: number; total: number; doc: string
+  }>([
+    db.prepare("SELECT source, last_success, failed FROM feed_state"),
+    db.prepare("SELECT count(*) AS total " + matched).bind(...values),
+    db.prepare("SELECT j.doc " + matched + " ORDER BY " + rank + " j.published_ms DESC, j.id LIMIT ? OFFSET ?")
+      .bind(...values, ...rankValues, pageSize, offset),
+  ])
+  const sources = feeds.filter((feed) => !source || feed.source === source).map((feed) => {
+    const state = states.results.find((state) => state.source === feed.source)
+    const status = !state?.last_success ? "unavailable" : !state.failed ? "ready"
+      : state.last_success > now - staleAge ? "stale" : "unavailable"
+    return { source: feed.source, board: feed.board, status }
+  })
+  if (sources.every((item) => item.status === "unavailable")) {
+    return Response.json({ error: "job feeds unavailable", sources }, { status: 502 })
+  }
+  const experience_filter = candidate !== undefined || required !== undefined ? {
+    candidate_experience_months: candidate, min_required_experience_months: required,
+  } : undefined
+  return Response.json({
+    jobs: items.results.map((item) => JSON.parse(item.doc)),
+    sources, pagination: pagination(page, pageSize, count.results[0].total), experience_filter,
+  })
+}
+
+export async function insights(db: Database, params: URLSearchParams) {
+  const search_key = text(params, "search_key", 64)
+  if (!search_key) throw new QueryError("search_key is required")
+  if (search_key !== "software-engineer") throw new QueryError("unknown job insights search key")
+  const { from, to } = dateBounds(params)
+  const { page, pageSize, offset } = pageBounds(params, 30)
+  const values = [search_key]
+  let filters = " FROM job_insights_daily WHERE search_key = ? AND post_date <> 'unknown'"
+  if (from) {
+    filters += " AND post_date >= ?"
+    values.push(from)
+  }
+  if (to) {
+    filters += " AND post_date <= ?"
+    values.push(to)
+  }
+  const [count, items] = await db.batch<{ total: number; post_date: string; updated_at: string; payload: string }>([
+    db.prepare("SELECT count(*) AS total" + filters).bind(...values),
+    db.prepare("SELECT post_date, updated_at, payload" + filters + " ORDER BY post_date DESC LIMIT ? OFFSET ?")
+      .bind(...values, pageSize, offset),
+  ])
+  return Response.json({
+    search_key,
+    days: items.results.map((day) => ({ ...day, payload: JSON.parse(day.payload) })),
+    pagination: pagination(page, pageSize, count.results[0].total),
+  })
+}

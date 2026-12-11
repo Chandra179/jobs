@@ -1,0 +1,39 @@
+const skillLabels: Record<string, string> = {
+  aws: "AWS", azure: "Azure", "c#": "C#", "c++": "C++", docker: "Docker", go: "Go",
+  "google-cloud": "Google Cloud", java: "Java", javascript: "JavaScript", kafka: "Kafka",
+  kubernetes: "Kubernetes", mysql: "MySQL", postgresql: "PostgreSQL", python: "Python",
+  react: "React", redis: "Redis", sql: "SQL", terraform: "Terraform", typescript: "TypeScript",
+}
+
+export const themeLabels: Record<string, string> = {
+  "build-and-operate-services": "Build and operate services",
+  "collaborate-across-teams": "Collaborate across teams",
+  "improve-reliability": "Improve reliability",
+  "mentor-and-lead-engineers": "Mentor and lead engineers",
+}
+
+export function skillLabel(key: string) {
+  return skillLabels[key] ?? key
+}
+
+export function dateLabel(date: string, options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) {
+  return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(new Date(date))
+}
+
+export function trendDates(end: string, length: number) {
+  return Array.from({ length }, (_, i) => {
+    const date = new Date(end)
+    date.setUTCDate(date.getUTCDate() - length + i + 1)
+    return date.toISOString().slice(0, 10)
+  })
+}
+
+export function sourceLink(value?: string) {
+  if (!value) return undefined
+  try {
+    const url = new URL(value)
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined
+  } catch {
+    return undefined
+  }
+}

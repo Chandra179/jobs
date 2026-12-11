@@ -39,6 +39,8 @@ curl 'http://localhost:8080/jobs/search?q=software+engineer&candidate_experience
 - `role` matches title words and uses the same aliases as `q`, including
   `SWE` for software engineer and `fullstack`, `full-stack`, and `full stack`.
 - `company` matches a case-insensitive substring of the company name.
+- `workplace_type` matches a known workplace type, one of `remote`, `hybrid`,
+  or `onsite`. Jobs with an unknown workplace type are excluded when selected.
 - `posted_from` and `posted_to` are inclusive UTC dates in `YYYY-MM-DD` format.
   Either bound can be omitted. Jobs with unknown publication dates are excluded
   when a date filter is supplied.
@@ -120,7 +122,11 @@ curl 'http://localhost:8080/jobs/insights?search_key=software-engineer&posted_fr
 
 ### Frontend
 
-Install dependencies and start Vite:
+Start the Go API and run Vite in a second terminal:
+
+```bash
+make run
+```
 
 ```bash
 make web-install
@@ -135,6 +141,15 @@ server. The API client can be pointed at another server with
 VITE_API_BASE_URL=/api
 ```
 
+Market insights reads the software engineering daily summaries and shows up to
+30 calendar days ending on the most recent saved posting date. Run the daily
+insights command above with the API's SQLite database to populate this view.
+Browse jobs loads paginated search results. Saved jobs are stored in the
+current browser.
+
+When hosting `web/dist`, serve `index.html` for frontend routes and route
+`/api/*` to the Go server with the `/api` prefix removed.
+
 Frontend checks:
 
 ```bash
@@ -142,3 +157,63 @@ make web-lint
 make web-typecheck
 make web-build
 ```
+
+### Cloudflare Workers and D1
+
+The Worker serves the React app and handles `/api/jobs/search` and
+`/api/jobs/insights` directly against D1. The Cloudflare build uses TypeScript
+and needs no Go runtime. The Go service remains available for comparing results.
+
+Cron refreshes the Stripe Greenhouse board on the hour and Himalayas at minute
+15 (UTC). Each refresh reads the same first listing batch as Go. Search reads
+the latest successful snapshot and reports a stale source for up to 24 hours
+after a failed refresh. Older observations stay in the daily insights after
+their listings leave the feed. Unchanged feed responses skip reprocessing.
+Changed feeds update the search index and affected insight dates in one D1
+transaction. Measure refresh CPU on your Cloudflare plan before relying on it
+for production. The first Stripe import is a full board download and local
+tests do not enforce the hosted Workers Free CPU limit.
+
+#### Local Workers development
+
+Install the frontend dependencies and run `make cf-local` to build the UI,
+apply the local D1 migration, and start Wrangler on port 8787. Trigger each
+refresh against the local Worker to populate the database:
+
+```sh
+curl --get --data-urlencode 'cron=0 * * * *' http://localhost:8787/__scheduled
+curl --get --data-urlencode 'cron=15 * * * *' http://localhost:8787/__scheduled
+```
+
+Run the parity comparison with both vendor responses saved in a single
+directory. The test uses those exact responses in Go and in a local Cloudflare
+runtime with an isolated D1 database:
+
+```sh
+capture_dir=$(mktemp -d)
+curl --fail --location 'https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true' -o "$capture_dir/greenhouse.json"
+curl --fail --location 'https://himalayas.app/jobs/api/search' -o "$capture_dir/himalayas.json"
+JOBS_PARITY_DIR="$capture_dir" make cf-parity
+```
+
+#### Deploy
+
+The Worker serves the app and API at `https://jobs.chan179.com`. The
+`chan179.com` zone must be active in the Cloudflare account deploying the
+Worker. Cloudflare manages the custom domain's DNS record and TLS certificate.
+
+Authenticate with Wrangler, create a D1 database named `jobs`, and replace
+the placeholder `database_id` in `wrangler.jsonc` with its ID. Apply the D1
+migration before deploying. Leave `VITE_API_BASE_URL` unset or set it to
+`/api` so the browser calls the Worker on the same origin.
+
+```sh
+npx --yes wrangler@4.170.0 login
+npx --yes wrangler@4.170.0 d1 create jobs
+npx --yes wrangler@4.170.0 d1 migrations apply DB --remote
+make cf-deploy
+```
+
+The first Cron runs populate the production database. Existing SQLite insights
+are separate, so a fresh D1 database starts with the history it collects from
+the two configured feeds.

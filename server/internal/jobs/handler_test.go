@@ -118,9 +118,9 @@ func TestJobSearchHandler(t *testing.T) {
 		}
 		return aggregator.Snapshot{
 			Jobs: []aggregator.Job{
-				{ID: "2", Title: "Senior Engineer", Description: "Build with Go", PublishedAt: &published},
-				{ID: "3", Title: "Engineer", Description: "Build with Go"},
-				{ID: "1", Title: "Engineer", Description: "Build with Go", PublishedAt: &published},
+				{ID: "2", Title: "Senior Engineer", Description: "Build with Go", PublishedAt: &published, WorkplaceType: "hybrid"},
+				{ID: "3", Title: "Engineer", Description: "Build with Go", WorkplaceType: "remote"},
+				{ID: "1", Title: "Engineer", Description: "Build with Go", PublishedAt: &published, WorkplaceType: "remote"},
 				{ID: "4", Title: "Designer"},
 			},
 			Sources: []aggregator.SourceStatus{{Source: source, Status: "ready"}},
@@ -139,6 +139,8 @@ func TestJobSearchHandler(t *testing.T) {
 		{query: "?q=ENGINEER+GO&source=jobicy&page_size=1", status: http.StatusOK, wantPage: 1, wantID: "1", wantTotal: 3, wantNext: true},
 		{query: "?q=engineer+go&page=2&page_size=1", status: http.StatusOK, wantPage: 2, wantID: "2", wantTotal: 3, wantNext: true},
 		{query: "?q=engineer+go&page=3&page_size=1", status: http.StatusOK, wantPage: 3, wantID: "3", wantTotal: 3},
+		{query: "?q=engineer+go&workplace_type=remote&page=2&page_size=1", status: http.StatusOK, wantPage: 2, wantID: "3", wantTotal: 2},
+		{query: "?workplace_type=unknown", status: http.StatusBadRequest},
 		{query: "?page=2147483647&page_size=1", status: http.StatusOK, wantPage: 2147483647, wantTotal: 4},
 		{query: "?page=0", status: http.StatusBadRequest},
 		{query: "?page_size=101", status: http.StatusBadRequest},

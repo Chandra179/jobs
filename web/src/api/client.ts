@@ -21,7 +21,7 @@ export async function apiRequest<T>(
     ...init,
     headers: {
       Accept: "application/json",
-      "Content-Type": "application/json",
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...init?.headers,
     },
   })
@@ -37,6 +37,10 @@ export async function apiRequest<T>(
         ? body.error
         : `Request failed with status ${response.status}`
     throw new ApiError(message, response.status)
+  }
+
+  if (body === null) {
+    throw new ApiError("The API did not return JSON. Check the API connection.", response.status)
   }
 
   return body as T

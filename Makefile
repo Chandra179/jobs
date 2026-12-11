@@ -2,6 +2,9 @@ GO ?= go
 GOLANGCI_LINT ?= golangci-lint
 NPM ?= npm
 PODMAN ?= podman
+WRANGLER_VERSION ?= 4.170.0
+WRANGLER ?= npx --yes wrangler@$(WRANGLER_VERSION)
+WRANGLER_CONFIG ?= wrangler.jsonc
 
 BINARY ?= bin/jobs-server
 APP_ENVIRONMENT ?= dev
@@ -9,7 +12,7 @@ SQLITE_DSN ?= jobs.db
 BADGER_DIR ?= jobs
 
 .PHONY: all build run test lint fmt tidy verify migrate-up podman-build \
-	web-install web-dev web-build web-lint web-typecheck
+	web-install web-dev web-build web-lint web-typecheck cf-local cf-deploy cf-parity
 
 all: verify lint test build
 
@@ -55,3 +58,17 @@ web-lint:
 
 web-typecheck:
 	$(NPM) --prefix web run typecheck
+
+cf-local: web-build
+	$(WRANGLER) d1 migrations apply DB -c "$(WRANGLER_CONFIG)" --local
+	$(WRANGLER) dev -c "$(WRANGLER_CONFIG)" --local --test-scheduled
+
+cf-deploy: web-build
+	@if grep -q '00000000-0000-0000-0000-000000000000' "$(WRANGLER_CONFIG)"; then echo "Set the Cloudflare D1 database_id in $(WRANGLER_CONFIG)." >&2; exit 1; fi
+	$(WRANGLER) deploy -c "$(WRANGLER_CONFIG)"
+
+cf-parity: web-build
+	@: "$${JOBS_PARITY_DIR:?Set JOBS_PARITY_DIR to the absolute directory of the captured vendor JSON files}"
+	cp scripts/cloudflare-parity-queries.json "$$JOBS_PARITY_DIR/queries.json"
+	$(GO) test ./server/internal/jobs -run '^TestCloudflareReference$$' -count=1
+	npx --yes --package wrangler@$(WRANGLER_VERSION) -- node scripts/cloudflare-parity.mjs

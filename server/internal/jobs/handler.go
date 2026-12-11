@@ -12,7 +12,7 @@ import (
 func (d *dependencies) HandleSearch(c *gin.Context) {
 	var request searchRequest
 	if err := c.ShouldBindQuery(&request); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid search query. Use YYYY-MM-DD for dates, a positive page, page_size from 1 to 100, sort of relevance or newest, and integer experience filters from 0 to 1200 months."})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid search query. Use YYYY-MM-DD for dates, a positive page, page_size from 1 to 100, sort of relevance or newest, workplace_type of remote, hybrid or onsite, and integer experience filters from 0 to 1200 months."})
 		return
 	}
 

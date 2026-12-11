@@ -1,50 +1,66 @@
-import { ArrowUpRight, Hexagon } from "lucide-react"
+import { useState } from "react"
+import { BarChart3, Bookmark, BriefcaseBusiness, Search } from "lucide-react"
 import { NavLink, Outlet } from "react-router-dom"
 
-import { Button } from "@/components/ui/button"
+import type { Job } from "@/api/jobs"
 
-const navigation = [{ label: "Home", to: "/" }]
+const navigation = [
+  { label: "Market insights", to: "/", icon: BarChart3 },
+  { label: "Browse jobs", to: "/jobs", icon: Search },
+  { label: "Saved jobs", to: "/saved", icon: Bookmark },
+]
+
+const storageKey = "jobs-saved"
+
+function storedJobs(): Job[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]")
+    return Array.isArray(stored) ? stored.filter((job): job is Job =>
+      job && typeof job.id === "string" && typeof job.title === "string" && typeof job.source === "string",
+    ) : []
+  } catch {
+    return []
+  }
+}
+
+export type Workspace = { saved: Job[]; toggleSaved: (job: Job) => void }
 
 export function AppShell() {
+  const [saved, setSaved] = useState(storedJobs)
+  const [storageError, setStorageError] = useState(false)
+
+  function toggleSaved(job: Job) {
+    const next = saved.some((item) => item.id === job.id)
+      ? saved.filter((item) => item.id !== job.id)
+      : [...saved, job]
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next))
+      setStorageError(false)
+    } catch {
+      setStorageError(true)
+    }
+    setSaved(next)
+  }
+
   return (
-    <div className="min-h-svh bg-muted/30">
-      <header className="border-b bg-background/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-          <NavLink className="flex items-center gap-2 font-semibold" to="/">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Hexagon className="size-4" />
-            </span>
-            <span>Jobs</span>
-          </NavLink>
-
-          <nav className="flex items-center gap-1" aria-label="Main navigation">
-            {navigation.map((item) => (
-              <NavLink
-                className={({ isActive }) =>
-                  `rounded-md px-3 py-2 text-sm transition-colors ${
-                    isActive
-                      ? "bg-accent font-medium text-accent-foreground"
-                      : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-                  }`
-                }
-                key={item.to}
-                to={item.to}
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
-
-          <Button asChild size="sm" variant="outline">
-            <a href="/swagger/index.html" target="_blank" rel="noreferrer">
-              API docs <ArrowUpRight className="size-3.5" />
-            </a>
-          </Button>
-        </div>
-      </header>
-
-      <main className="mx-auto w-full max-w-6xl px-6 py-10">
-        <Outlet />
+    <div className="workspace">
+      <aside className="workspace-sidebar">
+        <NavLink className="wordmark" to="/" aria-label="Jobs home">
+          <span className="wordmark-icon"><BriefcaseBusiness size={19} strokeWidth={2.1} /></span>
+          Jobs
+        </NavLink>
+        <nav className="workspace-nav" aria-label="Main navigation">
+          {navigation.map(({ icon: Icon, label, to }) => (
+            <NavLink className="workspace-link" end key={to} to={to}>
+              <Icon size={17} strokeWidth={1.9} aria-hidden="true" />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
+      </aside>
+      <main className="workspace-main" id="main">
+        {storageError && <p className="storage-notice" role="status">Your browser could not save this change. It may be lost when you reload.</p>}
+        <Outlet context={{ saved, toggleSaved }} />
       </main>
     </div>
   )
