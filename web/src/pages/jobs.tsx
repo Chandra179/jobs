@@ -4,27 +4,15 @@ import {
 } from "lucide-react"
 import { Link, useOutletContext, useSearchParams } from "react-router-dom"
 
-import type { Job, SearchResult, Workplace } from "@/api/jobs"
+import type { Job, SearchResult } from "@/api/jobs"
 import { useApiQuery } from "@/api/use-api-query"
 import type { Workspace } from "@/components/app-shell"
 import { RequestStatus } from "@/components/request-status"
 import { jobDescriptionBlocks, type DescriptionList } from "@/lib/job-description"
 import { dateLabel, sourceLink } from "@/lib/job-display"
+import { describeSearch, experienceOptions, filterNames, locations, searchFilterNames, workplaceLabels } from "@/lib/job-search"
 
-const workplaceLabels: Record<Workplace, string> = { remote: "Remote", hybrid: "Hybrid", onsite: "On-site" }
 const pageSize = 10
-const searchFilterNames = ["q", "workplace_type", "job_experience", "location"] as const
-const filterNames = [...searchFilterNames, "candidate_experience_months"] as const
-const locations = [
-  ["indonesia", "Indonesia"],
-  ["asia", "Asia"],
-  ["europe", "Europe"],
-  ["north-america", "North America"],
-  ["south-america", "South America"],
-  ["africa", "Africa"],
-  ["oceania", "Oceania"],
-  ["worldwide", "Worldwide"],
-] as const
 
 function experienceLabel(months?: number) {
   if (months === undefined) return null
@@ -145,11 +133,7 @@ function SearchForm({ filters, submit }: { filters: URLSearchParams; submit: (fi
       <label className="select-control">
         <select name="job_experience" aria-label="Job experience" defaultValue={filters.get("job_experience") ?? (candidate !== null ? "candidate" : "")}>
           <option value="">Any experience</option>
-          <option value="internship">Internship</option>
-          <option value="none">0 years</option>
-          <option value="over-2">&gt;2 years</option>
-          <option value="over-4">&gt;4 years</option>
-          <option value="over-6">&gt;6 years</option>
+          {experienceOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           {candidate !== null && <option value="candidate">I have {candidate} months</option>}
         </select>
         <ChevronDown size={15} aria-hidden="true" />
@@ -167,13 +151,15 @@ function SearchForm({ filters, submit }: { filters: URLSearchParams; submit: (fi
 }
 
 export function JobsPage({ savedOnly = false }: { savedOnly?: boolean }) {
-  const { saved } = useOutletContext<Workspace>()
+  const { saved, searchInsights } = useOutletContext<Workspace>()
   const [params, setParams] = useSearchParams()
   const filters = new URLSearchParams()
   for (const name of filterNames) {
     const value = params.get(name)
     if (value) filters.set(name, value)
   }
+  const currentSearch = describeSearch(filters)
+  const savedSearch = currentSearch && searchInsights.recent.find((search) => search.id === currentSearch.id)
   const requestedPage = Number(params.get("page"))
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
   const request = new URLSearchParams(filters)
@@ -202,7 +188,15 @@ export function JobsPage({ savedOnly = false }: { savedOnly?: boolean }) {
       </header>
 
       {!savedOnly && (
-        <SearchForm key={filters.toString()} filters={filters} submit={(next) => setParams(next)} />
+        <SearchForm key={filters.toString()} filters={filters} submit={(next) => {
+          setParams(next)
+          searchInsights.rememberSearch(next)
+        }} />
+      )}
+      {!savedOnly && savedSearch && (
+        <Link className="search-insights-link" to="/" state={{ insightSearchId: savedSearch.id }}>
+          View search insights <ArrowRight size={15} aria-hidden="true" />
+        </Link>
       )}
       {loading && <RequestStatus title="Searching job sources…" />}
       {error && <RequestStatus title="Could not load jobs" error={error} retry={retry} />}

@@ -1,5 +1,6 @@
 import { indexToken, searchTokens } from "./terms.ts"
 import { feeds } from "./feeds.ts"
+import { searchDaily } from "./insights.ts"
 import type { Database, SQLValue } from "./types.ts"
 import locations from "../../server/internal/jobs/locations.json" with { type: "json" }
 
@@ -81,8 +82,7 @@ function experienceFilters(params: URLSearchParams) {
   return { query, candidate, required }
 }
 
-export async function search(db: Database, params: URLSearchParams, now = Date.now()) {
-  const { page, pageSize, offset } = pageBounds(params, 20)
+function matchSearch(params: URLSearchParams, now: number) {
   const { from, to } = dateBounds(params)
   const { query, candidate, required } = experienceFilters(params)
   const company = text(params, "company", 100).trim().toLowerCase()
@@ -145,6 +145,23 @@ export async function search(db: Database, params: URLSearchParams, now = Date.n
     FROM jobs j JOIN feed_state f ON f.source = j.source
     ${fullText ? "JOIN job_search ON job_search.rowid = j.rowid" : ""}
     WHERE ${conditions.join(" AND ")}`
+  return { matched, values, terms, useRank, source, candidate, required }
+}
+
+type FeedState = { source: string; last_success: number; failed: number }
+
+function sourceStatuses(states: FeedState[], source: string, now: number) {
+  return feeds.filter((feed) => !source || feed.source === source).map((feed) => {
+    const state = states.find((state) => state.source === feed.source)
+    const status = !state?.last_success ? "unavailable" : !state.failed ? "ready"
+      : state.last_success > now - staleAge ? "stale" : "unavailable"
+    return { source: feed.source, board: feed.board, status }
+  })
+}
+
+export async function search(db: Database, params: URLSearchParams, now = Date.now()) {
+  const { page, pageSize, offset } = pageBounds(params, 20)
+  const { matched, values, terms, useRank, source, candidate, required } = matchSearch(params, now)
   // Title phrase, title terms (including repeats), then distinct metadata
   // terms. The same publication/ID tie-breaks apply to both sort modes.
   const rank = useRank ? `
@@ -156,19 +173,14 @@ export async function search(db: Database, params: URLSearchParams, now = Date.n
         AND instr(' ' || j.metadata_terms || ' ', ' ' || term.value || ' ') > 0) DESC,` : ""
   const rankValues = useRank ? [" " + terms.join(" ") + " ", JSON.stringify(terms), JSON.stringify(terms)] : []
   const [states, count, items] = await db.batch<{
-    source: string; last_success: number; failed: number; total: number; doc: string
-  }>([
+    total: number; doc: string
+  } & FeedState>([
     db.prepare("SELECT source, last_success, failed FROM feed_state"),
     db.prepare("SELECT count(*) AS total " + matched).bind(...values),
     db.prepare("SELECT j.doc " + matched + " ORDER BY " + rank + " j.published_ms DESC, j.id LIMIT ? OFFSET ?")
       .bind(...values, ...rankValues, pageSize, offset),
   ])
-  const sources = feeds.filter((feed) => !source || feed.source === source).map((feed) => {
-    const state = states.results.find((state) => state.source === feed.source)
-    const status = !state?.last_success ? "unavailable" : !state.failed ? "ready"
-      : state.last_success > now - staleAge ? "stale" : "unavailable"
-    return { source: feed.source, board: feed.board, status }
-  })
+  const sources = sourceStatuses(states.results, source, now)
   if (sources.every((item) => item.status === "unavailable")) {
     return Response.json({ error: "job feeds unavailable", sources }, { status: 502 })
   }
@@ -181,9 +193,36 @@ export async function search(db: Database, params: URLSearchParams, now = Date.n
   })
 }
 
-export async function insights(db: Database, params: URLSearchParams) {
+async function recentSearchInsights(db: Database, params: URLSearchParams, now: number) {
+  const { page, pageSize, offset } = pageBounds(params, 30)
+  const { from, to } = dateBounds(params)
+  const end = to || new Date(now).toISOString().slice(0, 10)
+  const earliest = new Date(Math.max(Date.parse("0000-01-01"), Date.parse(end) - 29 * 86400000)).toISOString().slice(0, 10)
+  if (from > end) throw new QueryError("posted_from must be on or before posted_to")
+  const searchParams = new URLSearchParams(params)
+  searchParams.set("posted_from", from > earliest ? from : earliest)
+  searchParams.set("posted_to", end)
+  const { matched, values, source } = matchSearch(searchParams, now)
+  const [states, days] = await db.batch<FeedState & { post_date: string; payload: string }>([
+    db.prepare("SELECT source, last_success, failed FROM feed_state"),
+    db.prepare(searchDaily(matched)).bind(...values),
+  ])
+  const sources = sourceStatuses(states.results, source, now)
+  if (sources.every((item) => item.status === "unavailable")) {
+    return Response.json({ error: "job feeds unavailable", sources }, { status: 502 })
+  }
+  return Response.json({
+    search_key: "search",
+    days: days.results.slice(offset, offset + pageSize).map(({ post_date, payload }) => ({ post_date, payload: JSON.parse(payload) })),
+    sources,
+    pagination: pagination(page, pageSize, days.results.length),
+  })
+}
+
+export async function insights(db: Database, params: URLSearchParams, now = Date.now()) {
   const search_key = text(params, "search_key", 64)
   if (!search_key) throw new QueryError("search_key is required")
+  if (search_key === "search") return recentSearchInsights(db, params, now)
   if (search_key !== "software-engineer" && search_key !== "all") throw new QueryError("unknown job insights search key")
   const { from, to } = dateBounds(params)
   const { page, pageSize, offset } = pageBounds(params, 30)

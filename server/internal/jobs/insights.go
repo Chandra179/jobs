@@ -1,10 +1,14 @@
 package jobs
 
 import (
+	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/Chandra179/jobs/server/internal/aggregator"
 	"github.com/Chandra179/jobs/server/internal/processor"
 )
 
@@ -20,9 +24,14 @@ type insightsResult struct {
 	SearchKey  string                    `json:"search_key"`
 	Days       []processor.DatedDailyRow `json:"days"`
 	Pagination pagination                `json:"pagination"`
+	Sources    []aggregator.SourceStatus `json:"sources,omitempty"`
 }
 
 func (d *dependencies) HandleInsights(c *gin.Context) {
+	if c.Query("search_key") == "search" {
+		d.handleSearchInsights(c)
+		return
+	}
 	var request insightsRequest
 	if err := c.ShouldBindQuery(&request); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "search_key is required. Use YYYY-MM-DD for dates, a positive page, and page_size from 1 to 100."})
@@ -60,5 +69,78 @@ func (d *dependencies) HandleInsights(c *gin.Context) {
 			Page: request.Page, PageSize: request.PageSize, Total: total,
 			TotalPages: totalPages, HasNext: request.Page < totalPages,
 		},
+	})
+}
+
+func (d *dependencies) handleSearchInsights(c *gin.Context) {
+	var request searchRequest
+	if err := c.ShouldBindQuery(&request); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid search insights query"})
+		return
+	}
+	if c.Query("page_size") == "" {
+		request.PageSize = 30
+	}
+	if _, ok := locationFilters[request.Location]; request.Location != "" && !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid location"})
+		return
+	}
+	if err := request.parseExperienceQuery(); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	end := time.Now().UTC().Truncate(24 * time.Hour)
+	if request.PostedTo != nil {
+		end = *request.PostedTo
+	}
+	if request.PostedFrom != nil && request.PostedFrom.After(end) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "posted_from must be on or before posted_to"})
+		return
+	}
+	start := end.AddDate(0, 0, -29)
+	if request.PostedFrom == nil || request.PostedFrom.Before(start) {
+		request.PostedFrom = &start
+	}
+	request.PostedTo = &end
+	ctx := c.Request.Context()
+	snapshot, err := d.aggregator.Collect(ctx, strings.TrimSpace(request.Source))
+	switch {
+	case errors.Is(err, aggregator.ErrSourceNotEnabled):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	case errors.Is(err, aggregator.ErrFeedsUnavailable):
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error(), "sources": snapshot.Sources})
+		return
+	case ctx.Err() != nil:
+		return
+	case err != nil:
+		_ = c.Error(err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not read search insights"})
+		return
+	}
+
+	matches := matchingJobs(snapshot.Jobs, request)
+	jobs := make([]*aggregator.Job, 0, len(matches))
+	for _, match := range matches {
+		jobs = append(jobs, match.job)
+	}
+	days, err := processor.SummarizeSearch(ctx, d.db, jobs)
+	if err != nil {
+		if ctx.Err() == nil {
+			_ = c.Error(err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not read search insights"})
+		}
+		return
+	}
+	total := len(days)
+	totalPages := (total + request.PageSize - 1) / request.PageSize
+	page := days[:0]
+	if request.Page <= totalPages {
+		offset := (request.Page - 1) * request.PageSize
+		page = days[offset:min(offset+request.PageSize, total)]
+	}
+	c.JSON(http.StatusOK, insightsResult{
+		SearchKey: "search", Days: page, Sources: snapshot.Sources,
+		Pagination: pagination{Page: request.Page, PageSize: request.PageSize, Total: total, TotalPages: totalPages, HasNext: request.Page < totalPages},
 	})
 }

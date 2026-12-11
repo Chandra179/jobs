@@ -27,51 +27,9 @@ func (d *dependencies) search(ctx context.Context, request searchRequest) (searc
 		return result, err
 	}
 
-	terms := searchTokens(request.Query)
-	roleTerms := searchTokens(request.Role)
-	relevance := len(terms) > 0 && request.Sort != "newest"
-	company := strings.ToLower(strings.TrimSpace(request.Company))
-	location, filterLocation := locationFilters[request.Location]
-	var postedBefore *time.Time
-	if request.PostedTo != nil {
-		nextDay := request.PostedTo.AddDate(0, 0, 1)
-		postedBefore = &nextDay
-	}
-	type match struct {
-		job  *aggregator.Job
-		rank keywordRank
-	}
-	matches := make([]match, 0, len(snapshot.Jobs))
-	for i := range snapshot.Jobs {
-		job := &snapshot.Jobs[i]
-		if !matchesDate(job.PublishedAt, request.PostedFrom, postedBefore) || !experience.matches(job.Experience) {
-			continue
-		}
-		if !matchesJobExperience(request.JobExperience, job) || (filterLocation && !location.matches(job)) {
-			continue
-		}
-		if company != "" && !strings.Contains(strings.ToLower(job.Company), company) {
-			continue
-		}
-		if request.WorkplaceType != "" && job.WorkplaceType != request.WorkplaceType {
-			continue
-		}
-		var title []string
-		if len(roleTerms) > 0 || len(terms) > 0 {
-			title = searchTokens(job.Title)
-		}
-		if !containsTerms(title, roleTerms) {
-			continue
-		}
-		if len(terms) == 0 {
-			matches = append(matches, match{job: job})
-			continue
-		}
-		if rank, ok := rankKeywords(job, title, terms); ok {
-			matches = append(matches, match{job: job, rank: rank})
-		}
-	}
-	slices.SortFunc(matches, func(a, b match) int {
+	matches := matchingJobs(snapshot.Jobs, request)
+	relevance := len(searchTokens(request.Query)) > 0 && request.Sort != "newest"
+	slices.SortFunc(matches, func(a, b searchMatch) int {
 		if relevance {
 			if order := compareRelevance(a.rank, b.rank); order != 0 {
 				return order
@@ -93,6 +51,55 @@ func (d *dependencies) search(ctx context.Context, request searchRequest) (searc
 	}
 
 	return result, nil
+}
+
+type searchMatch struct {
+	job  *aggregator.Job
+	rank keywordRank
+}
+
+func matchingJobs(jobs []aggregator.Job, request searchRequest) []searchMatch {
+	terms := searchTokens(request.Query)
+	roleTerms := searchTokens(request.Role)
+	company := strings.ToLower(strings.TrimSpace(request.Company))
+	experience := request.experienceFilter
+	location, filterLocation := locationFilters[request.Location]
+	var postedBefore *time.Time
+	if request.PostedTo != nil {
+		nextDay := request.PostedTo.AddDate(0, 0, 1)
+		postedBefore = &nextDay
+	}
+	matches := make([]searchMatch, 0, len(jobs))
+	for i := range jobs {
+		job := &jobs[i]
+		if !matchesDate(job.PublishedAt, request.PostedFrom, postedBefore) || !experience.matches(job.Experience) {
+			continue
+		}
+		if !matchesJobExperience(request.JobExperience, job) || (filterLocation && !location.matches(job)) {
+			continue
+		}
+		if company != "" && !strings.Contains(strings.ToLower(job.Company), company) {
+			continue
+		}
+		if request.WorkplaceType != "" && job.WorkplaceType != request.WorkplaceType {
+			continue
+		}
+		var title []string
+		if len(roleTerms) > 0 || len(terms) > 0 {
+			title = searchTokens(job.Title)
+		}
+		if !containsTerms(title, roleTerms) {
+			continue
+		}
+		if len(terms) == 0 {
+			matches = append(matches, searchMatch{job: job})
+			continue
+		}
+		if rank, ok := rankKeywords(job, title, terms); ok {
+			matches = append(matches, searchMatch{job: job, rank: rank})
+		}
+	}
+	return matches
 }
 
 func matchesDate(published, from, before *time.Time) bool {

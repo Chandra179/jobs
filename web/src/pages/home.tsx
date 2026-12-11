@@ -1,73 +1,54 @@
 import { useEffect, useRef, useState } from "react"
-import { ArrowRight, ArrowUpRight, BriefcaseBusiness, CalendarDays, ChevronDown, Code2 } from "lucide-react"
-import { Link } from "react-router-dom"
+import { ArrowRight, ArrowUpRight, CalendarDays, ChevronDown } from "lucide-react"
+import { Link, useLocation, useOutletContext } from "react-router-dom"
 
 import type { InsightsResult } from "@/api/jobs"
 import { useApiQuery } from "@/api/use-api-query"
+import type { Workspace } from "@/components/app-shell"
+import { InsightsViewPicker } from "@/components/insights-view-picker"
 import { RequestStatus } from "@/components/request-status"
 import { dateLabel, skillLabel, sourceLink, themeLabels, trendDates } from "@/lib/job-display"
-
-const periods = [7, 14, 30] as const
-type Period = (typeof periods)[number]
-const scopes = [
-  { value: "all", label: "All jobs", icon: BriefcaseBusiness },
-  { value: "software-engineer", label: "Software Engineer", icon: Code2 },
-] as const
-type Scope = typeof scopes[number]["value"]
+import { insightPeriods, insightsParams, type InsightPeriod } from "@/lib/job-search"
 
 export function HomePage() {
-  const [scope, setScope] = useState<Scope>("all")
-  const [period, setPeriod] = useState<Period>(7)
-  const [rangeEnd, setRangeEnd] = useState<string>()
-  const engineeringScope = useRef<HTMLInputElement>(null)
-  const { data, error, loading, retry } = useApiQuery<InsightsResult>(
-    "/jobs/insights?" + new URLSearchParams({
-      search_key: scope,
-      page_size: "30",
-      ...(rangeEnd && { posted_to: rangeEnd }),
-    }),
-  )
-  const latest = data?.days[0]?.post_date
-  const end = rangeEnd ?? latest
-  const dates = end ? trendDates(end, period) : []
+  const { searchInsights, period, setPeriod } = useOutletContext<Workspace>()
+  const { recent, results, loadSearchInsights } = searchInsights
+  const { state } = useLocation()
+  const [view, setView] = useState(() => typeof state?.insightSearchId === "string" ? state.insightSearchId : "all")
+  const selectedSearch = recent.find((item) => item.id === view)
+  const end = new Date().toISOString().slice(0, 10)
+  const all = useApiQuery<InsightsResult>(selectedSearch ? null : "/jobs/insights?" + insightsParams("all", end))
+  const cached = selectedSearch ? results[selectedSearch.id] : undefined
+  const searchResult = cached?.end === end ? cached : undefined
+  const data = selectedSearch ? searchResult?.data : all.data
+  const error = selectedSearch ? searchResult?.error : all.error
+  const loading = selectedSearch ? !data && !error : all.loading
+  const retry = selectedSearch ? () => loadSearchInsights(selectedSearch, end, true) : all.retry
+  const dates = trendDates(end, period)
   const first = dates[0]
-  const dateRange = first && end && (
-    dateLabel(first, first.slice(0, 4) !== end.slice(0, 4) ? { month: "short", day: "numeric", year: "numeric" } : undefined)
+  const dateRange = dateLabel(first, first.slice(0, 4) !== end.slice(0, 4) ? { month: "short", day: "numeric", year: "numeric" } : undefined)
     + " – " + dateLabel(end, { month: "short", day: "numeric", year: "numeric" })
-  )
-  const showDetails = scope === "software-engineer"
-  const hasPostingsInRange = latest && dates.includes(latest)
+  const latest = data?.days.find(({ post_date }) => dates.includes(post_date))?.post_date
+  const unavailable = data?.sources?.some((source) => source.status === "unavailable")
 
-  function changeScope(next: Scope) {
-    setRangeEnd(end)
-    setScope(next)
-  }
+  useEffect(() => {
+    if (selectedSearch) loadSearchInsights(selectedSearch, end)
+  }, [selectedSearch, end, loadSearchInsights])
 
   return (
     <div className="insights-page">
       <section className="insights-masthead" aria-labelledby="insights-title">
         <div className="masthead-copy">
           <h1 id="insights-title">Market insights</h1>
-          <p>Track posting activity across our job sources and explore what employers ask for in software engineering.</p>
+          <p>Track posting activity across all jobs or explore one of your recent searches.</p>
           <Link className="masthead-link" to="/jobs">Browse jobs <ArrowRight size={16} /></Link>
         </div>
       </section>
 
       <div className="insights-toolbar">
-        <fieldset className="scope-switch">
-          <legend className="sr-only">Job scope</legend>
-          {scopes.map(({ value, label, icon: Icon }) => (
-            <label key={value} className="scope-option">
-              <input ref={value === "software-engineer" ? engineeringScope : undefined} className="sr-only" type="radio" name="insights-scope" value={value} checked={scope === value} onChange={() => changeScope(value)} />
-              <span><Icon size={15} aria-hidden="true" />{label}</span>
-            </label>
-          ))}
-        </fieldset>
-        {dateRange && (
-          <p className="insights-date"><CalendarDays size={13} aria-hidden="true" /><span>{dateRange}</span></p>
-        )}
+        <InsightsViewPicker recent={recent} selected={selectedSearch} onChange={setView} />
         <div className="period-switch" role="group" aria-label="Date range">
-          {periods.map((value) => (
+          {insightPeriods.map((value) => (
             <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)}>
               {value} days
             </button>
@@ -75,39 +56,29 @@ export function HomePage() {
         </div>
       </div>
 
-      {loading && <RequestStatus title="Loading market insights…" />}
+      {loading && <RequestStatus title={selectedSearch ? "Preparing search insights…" : "Loading market insights…"} />}
       {error && <RequestStatus title="Could not load market insights" error={error} retry={retry} />}
-      {data && !hasPostingsInRange && (
+      {unavailable && <p className="insights-source-notice" role="status">Some sources are unavailable. Counts may be incomplete.</p>}
+      {data && !latest && (
         <section className="insights-panel job-empty">
-          <h2>No daily insights yet</h2>
-          <p>Posting activity will appear once dated listings are available for this view.</p>
+          <h2>No postings in this period</h2>
+          <p>Try selecting a longer date range.</p>
+          {selectedSearch && <Link className="secondary-action" to={{ pathname: "/jobs", search: selectedSearch.query }}>Edit search</Link>}
         </section>
       )}
-      {data && hasPostingsInRange && <InsightsDashboard key={scope + latest} latest={latest} dates={dates} period={period} rows={data.days} showDetails={showDetails} />}
-      {!showDetails && (
-        <section className="insights-panel scope-note" aria-labelledby="scope-note-title">
-          <div className="panel-heading">
-            <div>
-              <h2 id="scope-note-title">Skills and responsibilities</h2>
-              <p>Available for software engineering roles.</p>
-            </div>
-          </div>
-          <button className="secondary-action" type="button" onClick={() => {
-            changeScope("software-engineer")
-            engineeringScope.current?.focus()
-          }}>
-            View Software Engineer insights <ArrowRight size={15} aria-hidden="true" />
-          </button>
-        </section>
+      {data && latest && (
+        <InsightsDashboard key={selectedSearch?.id ?? "all"} latest={latest} dates={dates} period={period}
+          dateRange={dateRange} rows={data.days} showDetails={Boolean(selectedSearch)} />
       )}
     </div>
   )
 }
 
-function InsightsDashboard({ latest, dates, period, rows, showDetails }: {
+function InsightsDashboard({ latest, dates, period, dateRange, rows, showDetails }: {
   latest: string
   dates: string[]
-  period: Period
+  period: InsightPeriod
+  dateRange: string
   rows: InsightsResult["days"]
   showDetails: boolean
 }) {
@@ -123,14 +94,13 @@ function InsightsDashboard({ latest, dates, period, rows, showDetails }: {
   const selected = byDate.get(selectedDate)
   const maxPosts = Math.max(15, Math.ceil(Math.max(...days.map((day) => day.total_posts)) / 15) * 15)
   const postings = days.reduce((sum, day) => sum + day.total_posts, 0)
-  const responsibilityMatches = days.reduce((sum, day) => sum + day.posts_matching_tracked_themes, 0)
+  const analyzed = days.reduce((sum, day) => sum + (day.posts_with_description ?? 0), 0)
   const skillTotals = new Map<string, number>()
   for (const day of days) {
     for (const [skill, count] of Object.entries(day.skill_counts)) {
       skillTotals.set(skill, (skillTotals.get(skill) ?? 0) + count)
     }
   }
-  const skillsSeen = skillTotals.size
   const topSkills = Array.from(skillTotals)
     .sort(([skillA, a], [skillB, b]) => b - a || skillLabel(skillA).localeCompare(skillLabel(skillB)))
     .slice(0, 6)
@@ -152,24 +122,13 @@ function InsightsDashboard({ latest, dates, period, rows, showDetails }: {
 
   return (
     <>
-      <dl className={showDetails ? "snapshot-metrics" : "snapshot-metrics snapshot-metrics-activity"}>
-        <div>
-          <dt>{showDetails ? "Postings analyzed" : "Postings in this period"}</dt>
+      <div className="snapshot-metrics">
+        <dl>
+          <dt>{showDetails ? "Matching postings in this period" : "Postings in this period"}</dt>
           <dd>{postings}</dd>
-        </div>
-        {showDetails && (
-          <>
-            <div>
-              <dt>Skills mentioned</dt>
-              <dd>{skillsSeen}</dd>
-            </div>
-            <div>
-              <dt>Posts with matched duties</dt>
-              <dd>{responsibilityMatches}</dd>
-            </div>
-          </>
-        )}
-      </dl>
+        </dl>
+        <p className="insights-date"><CalendarDays size={14} aria-hidden="true" />{dateRange}</p>
+      </div>
 
       <div className={showDetails ? "insights-grid" : "insights-grid insights-grid-activity"}>
         <section className="insights-panel activity-panel" aria-labelledby="activity-title">
@@ -191,7 +150,7 @@ function InsightsDashboard({ latest, dates, period, rows, showDetails }: {
                   {dates.map((date) => {
                     const count = byDate.get(date)?.total_posts
                     const selectedBar = date === selectedDate
-                    const label = dateLabel(date) + (count === undefined ? ", no saved summary" : ", " + count + " postings")
+                    const label = dateLabel(date) + ", " + (count ?? 0) + " postings"
                     return (
                       <button
                         key={date} className="chart-day" type="button" title={label} aria-label={label}
@@ -215,7 +174,7 @@ function InsightsDashboard({ latest, dates, period, rows, showDetails }: {
             </div>
           </div>
           <p className="chart-caption">
-            {showDetails ? "Select a date to inspect its responsibilities." : "Select a date to see its posting count."}
+            {showDetails && analyzed > 0 ? "Select a date to inspect its responsibilities." : "Select a date to see its posting count."}
             <span className="chart-scroll-hint" data-period={period}> Scroll to see more dates.</span>
           </p>
         </section>
@@ -224,7 +183,7 @@ function InsightsDashboard({ latest, dates, period, rows, showDetails }: {
           <div className="panel-heading">
             <div>
               <h2 id="skills-title">Top skills</h2>
-              <p>{period} days · {postings} {postings === 1 ? "posting" : "postings"}</p>
+              <p>{period} days{analyzed > 0 && ` · ${analyzed} of ${postings} postings analyzed`}</p>
             </div>
           </div>
           {topSkills.length > 0 && postings > 0 ? (
@@ -232,11 +191,11 @@ function InsightsDashboard({ latest, dates, period, rows, showDetails }: {
               {topSkills.map(([key, count]) => (
                 <li key={key}>
                   <div><span>{skillLabel(key)}</span><strong>{count}</strong></div>
-                  <div className="skill-track" aria-hidden="true"><span style={{ width: count / postings * 100 + "%" }} /></div>
+                  <div className="skill-track" aria-hidden="true"><span style={{ width: count / Math.max(analyzed, count) * 100 + "%" }} /></div>
                 </li>
               ))}
             </ul>
-          ) : <p className="panel-empty">No skill counts saved for this period.</p>}
+          ) : <p className="panel-empty">{analyzed ? "No tracked skills found in this period." : "Skill analysis is unavailable for these postings."}</p>}
         </section>}
       </div>
 
@@ -244,7 +203,7 @@ function InsightsDashboard({ latest, dates, period, rows, showDetails }: {
         <div className="panel-heading">
           <div>
             <h2 id="responsibilities-title">Common responsibilities</h2>
-            <p>{focusDate} · Open a theme to read its source examples.</p>
+            <p>{focusDate} · {responsibilities.length ? "Open a theme to read its source examples." : "Selected chart date"}</p>
           </div>
         </div>
         {responsibilities.length > 0 ? (
@@ -268,7 +227,7 @@ function InsightsDashboard({ latest, dates, period, rows, showDetails }: {
               </details>
             ))}
           </div>
-        ) : <p className="panel-empty">No responsibility examples saved for this date.</p>}
+        ) : <p className="panel-empty">{!selected ? "No matching postings on this date." : selected.posts_with_description ? "No tracked responsibilities found on this date." : "Responsibility analysis is unavailable for these postings."}</p>}
       </section>}
     </>
   )

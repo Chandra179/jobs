@@ -1,15 +1,8 @@
-// Only dates marked by the ingestion triggers are scanned. Historical observations
-// continue counting after a job leaves its feed's current search snapshot.
-export const updateDaily = `
-WITH relevant AS MATERIALIZED (
-  SELECT id, insight_date AS day, observation
-  FROM dirty_insight_days JOIN jobs ON insight_date = dirty_insight_days.post_date
-  WHERE observation IS NOT NULL
-), daily AS (
+const dailyRollups = `daily AS (
   SELECT day, count(*) AS total,
-    sum(json_extract(observation, '$.has_description')) AS descriptions,
-    sum(json_extract(observation, '$.has_responsibility_candidates')) AS candidates,
-    sum(json_extract(observation, '$.responsibilities') <> '{}') AS matches
+    coalesce(sum(json_extract(observation, '$.has_description')), 0) AS descriptions,
+    coalesce(sum(json_extract(observation, '$.has_responsibility_candidates')), 0) AS candidates,
+    coalesce(sum(json_extract(observation, '$.responsibilities') <> '{}'), 0) AS matches
   FROM relevant GROUP BY day
 ), skill_counts AS (
   SELECT day, value AS skill, count(*) AS posts
@@ -29,19 +22,39 @@ WITH relevant AS MATERIALIZED (
 ), theme_objects AS (
   SELECT day, json_group_object(theme, json_object('posts', posts, 'examples', json(examples))) AS themes
   FROM theme_counts GROUP BY day
-)
-INSERT INTO job_insights_daily(search_key, post_date, payload)
-SELECT 'software-engineer', daily.day, json_object(
+)`
+
+const dailyPayload = `json_object(
   'skill_counts', json(coalesce(skills, '{}')),
   'responsibilities', json(coalesce(themes, '{}')),
   'total_posts', total, 'posts_with_description', descriptions,
   'posts_with_responsibility_candidates', candidates, 'posts_matching_tracked_themes', matches
-)
-FROM daily LEFT JOIN skill_objects USING(day) LEFT JOIN theme_objects USING(day)
+)`
+const joinedDays = "FROM daily LEFT JOIN skill_objects USING(day) LEFT JOIN theme_objects USING(day)"
+
+// Scheduled rollups include historical observations on dates flagged by ingestion.
+export const updateDaily = `
+WITH relevant AS MATERIALIZED (
+  SELECT id, insight_date AS day, observation
+  FROM dirty_insight_days JOIN jobs ON insight_date = dirty_insight_days.post_date
+  WHERE observation IS NOT NULL
+), ${dailyRollups}
+INSERT INTO job_insights_daily(search_key, post_date, payload)
+SELECT 'software-engineer', daily.day, ${dailyPayload}
+${joinedDays}
 WHERE true
 ON CONFLICT(search_key, post_date) DO UPDATE SET
   payload = excluded.payload, updated_at = excluded.updated_at
 WHERE job_insights_daily.payload <> excluded.payload`
+
+export function searchDaily(matched: string) {
+  return `
+WITH relevant AS MATERIALIZED (
+  SELECT j.id, j.post_date AS day, j.observation ${matched}
+), ${dailyRollups}
+SELECT day AS post_date, ${dailyPayload} AS payload
+${joinedDays} ORDER BY day DESC`
+}
 
 export const deleteEmptyDays = `
 DELETE FROM job_insights_daily WHERE search_key = 'software-engineer'

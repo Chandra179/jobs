@@ -17,7 +17,7 @@ type DailyPageQuery struct {
 
 type DatedDailyRow struct {
 	PostDate  string          `json:"post_date"`
-	UpdatedAt string          `json:"updated_at"`
+	UpdatedAt string          `json:"updated_at,omitempty"`
 	Payload   json.RawMessage `json:"payload"`
 }
 

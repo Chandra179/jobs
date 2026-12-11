@@ -30,10 +30,12 @@ export type SearchResult = {
 export type InsightExample = { posting_id: string; excerpt: string; source_url: string }
 
 export type InsightsResult = {
+  sources?: SearchResult["sources"]
   days: {
     post_date: string
     payload: {
       total_posts: number
+      posts_with_description?: number
       posts_matching_tracked_themes: number
       skill_counts: Record<string, number>
       responsibilities: Record<string, { posts: number; examples: InsightExample[] }>

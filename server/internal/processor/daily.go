@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,70 @@ type DailyRow struct {
 	SearchKey string          `json:"search_key"`
 	PostDate  string          `json:"post_date"`
 	Payload   json.RawMessage `json:"payload"`
+}
+
+// SummarizeSearch groups the current search matches and reuses their saved observations.
+func SummarizeSearch(ctx context.Context, db *sql.DB, jobs []*aggregator.Job) ([]DatedDailyRow, error) {
+	ids := make([]string, 0, len(jobs))
+	for _, job := range jobs {
+		ids = append(ids, job.ID)
+	}
+	days := make(map[string]*dailyPayload)
+	if len(ids) == 0 {
+		return []DatedDailyRow{}, nil
+	}
+	keys, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT posting_id, observation FROM job_insights_postings
+		WHERE search_key = ? AND posting_id IN (SELECT value FROM json_each(?))
+	`, SoftwareEngineer, string(keys))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	saved := make(map[string]observation)
+	for rows.Next() {
+		var id, payload string
+		if err := rows.Scan(&id, &payload); err != nil {
+			return nil, err
+		}
+		var item observation
+		if err := json.Unmarshal([]byte(payload), &item); err != nil {
+			return nil, err
+		}
+		saved[id] = item
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, job := range jobs {
+		if job.PublishedAt == nil {
+			continue
+		}
+		day := job.PublishedAt.UTC().Format(time.DateOnly)
+		if days[day] == nil {
+			days[day] = &dailyPayload{SkillCounts: make(map[string]int), Responsibilities: make(map[string]responsibility)}
+		}
+		days[day].add(job.ID, saved[job.ID])
+	}
+	dates := make([]string, 0, len(days))
+	for day := range days {
+		dates = append(dates, day)
+	}
+	slices.Sort(dates)
+	slices.Reverse(dates)
+	result := make([]DatedDailyRow, 0, len(dates))
+	for _, day := range dates {
+		payload, err := json.Marshal(days[day])
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, DatedDailyRow{PostDate: day, Payload: payload})
+	}
+	return result, nil
 }
 
 type dailyPayload struct {

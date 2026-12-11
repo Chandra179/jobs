@@ -3,6 +3,8 @@ import { BarChart3, Bookmark, BriefcaseBusiness, Search } from "lucide-react"
 import { NavLink, Outlet } from "react-router-dom"
 
 import type { Job } from "@/api/jobs"
+import { useSearchInsights } from "@/api/use-search-insights"
+import type { InsightPeriod } from "@/lib/job-search"
 
 const navigation = [
   { label: "Market insights", to: "/", icon: BarChart3 },
@@ -23,11 +25,19 @@ function storedJobs(): Job[] {
   }
 }
 
-export type Workspace = { saved: Job[]; toggleSaved: (job: Job) => void }
+export type Workspace = {
+  saved: Job[]
+  toggleSaved: (job: Job) => void
+  searchInsights: ReturnType<typeof useSearchInsights>
+  period: InsightPeriod
+  setPeriod: (period: InsightPeriod) => void
+}
 
 export function AppShell() {
   const [saved, setSaved] = useState(storedJobs)
   const [storageError, setStorageError] = useState(false)
+  const searchInsights = useSearchInsights()
+  const [period, setPeriod] = useState<InsightPeriod>(7)
 
   function toggleSaved(job: Job) {
     const next = saved.some((item) => item.id === job.id)
@@ -60,7 +70,7 @@ export function AppShell() {
       </aside>
       <main className="workspace-main" id="main">
         {storageError && <p className="storage-notice" role="status">Your browser could not save this change. It may be lost when you reload.</p>}
-        <Outlet context={{ saved, toggleSaved }} />
+        <Outlet context={{ saved, toggleSaved, searchInsights, period, setPeriod }} />
       </main>
     </div>
   )

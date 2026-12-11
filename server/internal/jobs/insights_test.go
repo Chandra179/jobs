@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -46,7 +47,11 @@ func TestJobInsightsHandler(t *testing.T) {
 		}
 	}
 	engine := gin.New()
-	engine.GET("/jobs/insights", NewDependencies(&DependenciesConfig{DB: db}).HandleInsights)
+	engine.GET("/jobs/insights", NewDependencies(&DependenciesConfig{
+		DB: db, Aggregator: testAggregator(func(context.Context, string) (aggregator.Snapshot, error) {
+			return aggregator.Snapshot{Jobs: postings}, nil
+		}),
+	}).HandleInsights)
 
 	for _, test := range []struct {
 		name     string
@@ -116,4 +121,30 @@ func TestJobInsightsHandler(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("recent search uses matched postings and saved observations", func(t *testing.T) {
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet,
+			"/jobs/insights?search_key=search&q=software+engineer&posted_to=2026-12-09&page=2&page_size=1", nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("HTTP %d: %s", response.Code, response.Body)
+		}
+		var result insightsResult
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if result.Pagination.Total != 2 || len(result.Days) != 1 || result.Days[0].PostDate != "2026-12-08" {
+			t.Fatalf("unexpected results: %s", response.Body)
+		}
+		var payload struct {
+			Skills map[string]int `json:"skill_counts"`
+			Total  int            `json:"total_posts"`
+		}
+		if err := json.Unmarshal(result.Days[0].Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.Total != 1 || payload.Skills["postgresql"] != 1 {
+			t.Fatalf("unexpected counts: %+v", payload)
+		}
+	})
 }
