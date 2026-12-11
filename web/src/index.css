@@ -201,24 +201,54 @@
 .workspace .masthead-link:focus-visible { outline-color: #d5efdc; }
 
 .insights-toolbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "scope date period";
   min-height: 77px;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   margin: 8px 0 2px;
 }
 
-.cohort { display: flex; min-width: 0; align-items: center; gap: 10px; }
-.cohort-icon { display: grid; width: 39px; height: 39px; flex: none; place-items: center; border-radius: 8px; background: var(--wash); color: #285f47; }
-.cohort-label { display: grid; gap: 1px; }
-.cohort-label select { width: fit-content; min-height: 30px; padding-inline: 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--ink); font-size: .91rem; font-weight: 800; }
-.cohort-label > span { display: flex; align-items: center; gap: 5px; color: var(--muted-ink); font-size: .76rem; }
+.scope-switch {
+  grid-area: scope;
+  display: grid;
+  grid-template-columns: auto auto;
+  min-width: 0;
+}
 
-.period-switch { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: #edf0ea; }
+.scope-switch, .period-switch {
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #edf0ea;
+}
+
+.scope-option { position: relative; display: grid; min-width: 0; cursor: pointer; }
+.scope-option > span {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--muted-ink);
+  font-size: .82rem;
+  font-weight: 750;
+  line-height: 1.25;
+  transition: background-color 150ms, color 150ms;
+}
+.scope-option:hover > span, .period-switch button:hover { background: #e3ebe2; color: var(--ink); }
+.scope-option > input:checked + span, .period-switch button[aria-pressed="true"] { background: var(--paper); color: #194f38; box-shadow: 0 1px 3px #203b221a; }
+.scope-option > input:focus-visible + span { outline: 2px solid var(--forest); outline-offset: 2px; }
+
+.insights-date { grid-area: date; display: flex; align-items: center; gap: 6px; color: var(--muted-ink); font-size: .76rem; }
+
+.period-switch { grid-area: period; display: flex; }
 .period-switch button { min-height: 33px; padding: 4px 11px; border-radius: 5px; color: var(--muted-ink); font-size: .76rem; font-weight: 750; white-space: nowrap; }
-.period-switch button:hover { color: var(--ink); background: #e3ebe2; }
-.period-switch button[aria-pressed="true"] { background: var(--paper); color: #194f38; box-shadow: 0 1px 3px #203b221a; }
 
 .snapshot-metrics {
   display: grid;
@@ -237,7 +267,9 @@
 .insights-grid { display: grid; grid-template-columns: minmax(0, 1.73fr) minmax(0, 1fr); gap: 18px; }
 .insights-grid-activity { grid-template-columns: minmax(0, 1fr); }
 .insights-panel { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
-.activity-panel, .skills-panel { padding: 21px 23px 17px; }
+.activity-panel, .skills-panel, .scope-note { padding: 21px 23px 17px; }
+.scope-note { margin-top: 18px; }
+.scope-note .secondary-action { margin-top: 12px; }
 .panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .panel-heading h2 { margin: 0; font-size: 1.14rem; font-weight: 800; line-height: 1.25; letter-spacing: -.022em; }
 .panel-heading p { margin: 5px 0 0; color: var(--muted-ink); font-size: .79rem; }
@@ -305,6 +337,11 @@
 .secondary-action:disabled { opacity: .5; cursor: default; }
 .job-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; color: var(--muted-ink); font-size: .78rem; }
 .job-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.job-description p + p { margin-top: .85em; }
+.job-description h4, .job-description h5 { margin: 16px 0 4px; color: var(--ink); font-size: .85rem; line-height: 1.4; }
+.job-description h4 { font-weight: 800; }
+.job-description h5 { font-weight: 700; }
+.job-description h4:first-child, .job-description h5:first-child { margin-top: 0; }
 .job-detail-title { overflow-wrap: anywhere; }
 .storage-notice { margin-bottom: 14px; color: var(--muted-ink); font-size: .84rem; }
 .result-count { margin: 19px 0 9px; color: var(--muted-ink); font-size: .83rem; font-weight: 750; }
@@ -356,7 +393,7 @@
   .workspace-main { padding: 26px 25px 38px; }
   .workspace-sidebar { padding-inline: 13px; }
   .insights-grid:not(.insights-grid-activity) { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 13px; }
-  .activity-panel, .skills-panel, .responsibilities-panel { padding-inline: 17px; }
+  .activity-panel, .skills-panel, .responsibilities-panel, .scope-note { padding-inline: 17px; }
 }
 
 @media (max-width: 920px) {
@@ -376,12 +413,7 @@
   .masthead-copy { padding: 18px 17px; }
   .masthead-copy h1 { font-size: 2.05rem; }
   .masthead-copy p { max-width: 29ch; margin: 7px 0 13px; font-size: .82rem; }
-  .insights-toolbar { min-height: 64px; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .cohort { gap: 6px; }
-  .cohort-icon { width: 29px; height: 29px; }
-  .cohort-label select { font-size: .78rem; }
-  .cohort-label > span { font-size: .65rem; }
-  .cohort-label > span svg { display: none; }
+  .insights-toolbar { gap: 8px; }
   .period-switch { gap: 1px; padding: 2px; }
   .period-switch button { padding-inline: 5px; font-size: .65rem; }
   .snapshot-metrics { margin-bottom: 12px; }
@@ -389,9 +421,10 @@
   .snapshot-metrics dt { min-height: 30px; font-size: .69rem; line-height: 1.2; }
   .snapshot-metrics dd { font-size: 1.45rem; }
   .insights-grid:not(.insights-grid-activity), .browse-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .activity-panel, .skills-panel, .responsibilities-panel { padding: 16px 14px; }
+  .activity-panel, .skills-panel, .responsibilities-panel, .scope-note { padding: 16px 14px; }
   .chart-dates { font-size: .61rem; }
   .responsibilities-panel { margin-top: 12px; padding-bottom: 4px; }
+  .scope-note { margin-top: 12px; }
   .theme-row summary { gap: 7px; font-size: .79rem; }
   .browse-heading { margin: 10px 0 15px; }
   .browse-heading h1 { font-size: 2.05rem; }
@@ -402,8 +435,23 @@
   .back-to-results { display: flex; min-height: 44px; align-items: center; gap: 7px; margin: -8px 0 12px; color: var(--forest); font-size: .81rem; font-weight: 750; }
 }
 
+@media (max-width: 600px) {
+  .insights-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "scope scope" "date period";
+    margin-block: 12px;
+  }
+  .scope-switch { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+  .scope-option > span { padding-inline: 6px; }
+  .insights-date { font-size: .7rem; }
+}
+
 @media (max-width: 360px) {
   .workspace-link { gap: 4px; padding-inline: 3px; font-size: .69rem; }
+}
+
+@media (forced-colors: active) {
+  .scope-option > input:checked + span { border-color: Highlight; }
 }
 
 @media (prefers-reduced-motion: reduce) {

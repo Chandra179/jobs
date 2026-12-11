@@ -37,6 +37,7 @@ export type Posting = {
   workplace_type?: string
   employment_type?: string
   description?: string
+  description_headings?: { text: string; level: number }[]
   url: string
   apply_url?: string
   published_at?: string

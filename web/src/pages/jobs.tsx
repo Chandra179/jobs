@@ -8,6 +8,7 @@ import type { Job, SearchResult, Workplace } from "@/api/jobs"
 import { useApiQuery } from "@/api/use-api-query"
 import type { Workspace } from "@/components/app-shell"
 import { RequestStatus } from "@/components/request-status"
+import { jobDescriptionBlocks } from "@/lib/job-description"
 import { dateLabel, sourceLink } from "@/lib/job-display"
 
 const workplaceLabels: Record<Workplace, string> = { remote: "Remote", hybrid: "Hybrid", onsite: "On-site" }
@@ -35,6 +36,7 @@ function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; togg
   const workplace = job.workplace_type && workplaceLabels[job.workplace_type]
   const pay = job.salary
   const salary = pay && (pay.text || [pay.currency, [pay.min, pay.max].filter((value) => value !== undefined).join(" – "), pay.period].filter(Boolean).join(" "))
+  const description = jobDescriptionBlocks(job.description ?? "", job.description_headings)
 
   return (
     <>
@@ -61,7 +63,10 @@ function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; togg
       </div>
       <section className="detail-section">
         <h3>Job description</h3>
-        <p className="job-description">{job.description || "This source did not include a description."}</p>
+        <div className="job-description">
+          {description.length ? description.map(({ kind: Block, text }, index) => <Block key={index}>{text}</Block>)
+            : <p>This source did not include a description.</p>}
+        </div>
       </section>
       {job.tags && job.tags.length > 0 && (
         <section className="detail-section">

@@ -1,6 +1,6 @@
 import { XMLParser, XMLValidator } from "fast-xml-parser"
 
-import { descriptionBlocks } from "./description.ts"
+import { parseDescription } from "./description.ts"
 import { extractExperience } from "./experience.ts"
 import type { Feed, Source } from "./feeds.ts"
 import type { Posting } from "./types.ts"
@@ -163,18 +163,19 @@ export function postingIdentity(feed: Feed, row: VendorRecord) {
 }
 
 function descriptions(parts: string[]) {
-  const evidence = parts.map(descriptionBlocks).filter((part) => part.trim())
+  const parsed = parts.map(parseDescription)
+  const evidence = parsed.map((part) => part.blocks).filter((part) => part.trim())
   const description = evidence.map((part) => part.split(/\r\n?|\n/u)
     .map((line) => line.trim().replace(/\s+/gu, " "))
     .join("\n").replace(/\n{3,}/gu, "\n\n").trim()).join("\n\n")
-  return { description, blocks: evidence.join("\n") }
+  return { description, blocks: evidence.join("\n"), headings: parsed.flatMap((part) => part.headings) }
 }
 
 export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<ReturnType<typeof postingIdentity>>, defaults: VendorRecord) {
   const fields = fieldsFor(feed)
   const { companyHint, ...base } = identity
   const raw = text(read(row, fields.description))
-  let content = fields.plain ? { description: raw, blocks: raw } : descriptions([text(row.encoded) || raw])
+  let content = fields.plain ? { description: raw, blocks: raw, headings: [] } : descriptions([text(row.encoded) || raw])
   if (feed.source === "smartrecruiters") {
     content = descriptions(["jobDescription", "qualifications", "additionalInformation"].map((key) => text(read(row, "jobAd.sections." + key + ".text"))))
   } else if (feed.source === "recruitee") {
@@ -183,11 +184,17 @@ export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<R
     const extra = row.lists.map(record).flatMap((section) => {
       const content = descriptions([text(section.content)])
       const title = text(section.text)
-      return content.description ? [{ description: [title, content.description].filter(Boolean).join("\n"), blocks: [title, content.blocks].filter(Boolean).join("\n") }] : []
+      if (!content.description) return []
+      return [{
+        description: [title, content.description].filter(Boolean).join("\n"),
+        blocks: [title, content.blocks].filter(Boolean).join("\n"),
+        headings: title ? [{ text: title.replace(/\s+/gu, " "), level: 2 }, ...content.headings] : content.headings,
+      }]
     })
     content = {
       description: [raw, ...extra.map((part) => part.description)].filter(Boolean).join("\n\n"),
       blocks: [raw, ...extra.map((part) => part.blocks)].filter(Boolean).join("\n"),
+      headings: extra.flatMap((part) => part.headings),
     }
   }
 
@@ -241,6 +248,7 @@ export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<R
     location: location || undefined, workplace_type: workplaceType,
     employment_type: text(read(row, fields.employment)) || undefined,
     description: content.description || undefined, apply_url: url(read(row, fields.apply)) || undefined,
+    description_headings: content.headings.length ? content.headings : undefined,
     published_at: time(read(row, fields.published)), expires_at: time(read(row, fields.expires)),
     eligible_countries: eligibleCountries.length ? eligibleCountries : undefined,
     tags: tags.length ? tags : undefined, salary: compensation,

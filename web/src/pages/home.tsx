@@ -9,23 +9,39 @@ import { dateLabel, skillLabel, sourceLink, themeLabels, trendDates } from "@/li
 
 const periods = [7, 14, 30] as const
 type Period = (typeof periods)[number]
-type Scope = "all" | "software-engineer"
+const scopes = [
+  { value: "all", label: "All jobs", icon: BriefcaseBusiness },
+  { value: "software-engineer", label: "Software Engineer", icon: Code2 },
+] as const
+type Scope = typeof scopes[number]["value"]
 
 export function HomePage() {
   const [scope, setScope] = useState<Scope>("all")
   const [period, setPeriod] = useState<Period>(7)
+  const [rangeEnd, setRangeEnd] = useState<string>()
+  const engineeringScope = useRef<HTMLInputElement>(null)
   const { data, error, loading, retry } = useApiQuery<InsightsResult>(
-    "/jobs/insights?search_key=" + scope + "&page_size=30",
+    "/jobs/insights?" + new URLSearchParams({
+      search_key: scope,
+      page_size: "30",
+      ...(rangeEnd && { posted_to: rangeEnd }),
+    }),
   )
   const latest = data?.days[0]?.post_date
-  const dates = latest ? trendDates(latest, period) : []
+  const end = rangeEnd ?? latest
+  const dates = end ? trendDates(end, period) : []
   const first = dates[0]
-  const dateRange = first && latest && (
-    dateLabel(first, first.slice(0, 4) !== latest.slice(0, 4) ? { month: "short", day: "numeric", year: "numeric" } : undefined)
-    + " – " + dateLabel(latest, { month: "short", day: "numeric", year: "numeric" })
+  const dateRange = first && end && (
+    dateLabel(first, first.slice(0, 4) !== end.slice(0, 4) ? { month: "short", day: "numeric", year: "numeric" } : undefined)
+    + " – " + dateLabel(end, { month: "short", day: "numeric", year: "numeric" })
   )
   const showDetails = scope === "software-engineer"
-  const ScopeIcon = showDetails ? Code2 : BriefcaseBusiness
+  const hasPostingsInRange = latest && dates.includes(latest)
+
+  function changeScope(next: Scope) {
+    setRangeEnd(end)
+    setScope(next)
+  }
 
   return (
     <div className="insights-page">
@@ -38,16 +54,18 @@ export function HomePage() {
       </section>
 
       <div className="insights-toolbar">
-        <div className="cohort">
-          <span className="cohort-icon"><ScopeIcon size={17} aria-hidden="true" /></span>
-          <div className="cohort-label">
-            <select aria-label="Job scope" value={scope} onChange={(event) => setScope(event.target.value as Scope)}>
-              <option value="all">All jobs</option>
-              <option value="software-engineer">Software Engineer</option>
-            </select>
-            {dateRange && <span><CalendarDays size={13} aria-hidden="true" />{dateRange}</span>}
-          </div>
-        </div>
+        <fieldset className="scope-switch">
+          <legend className="sr-only">Job scope</legend>
+          {scopes.map(({ value, label, icon: Icon }) => (
+            <label key={value} className="scope-option">
+              <input ref={value === "software-engineer" ? engineeringScope : undefined} className="sr-only" type="radio" name="insights-scope" value={value} checked={scope === value} onChange={() => changeScope(value)} />
+              <span><Icon size={15} aria-hidden="true" />{label}</span>
+            </label>
+          ))}
+        </fieldset>
+        {dateRange && (
+          <p className="insights-date"><CalendarDays size={13} aria-hidden="true" /><span>{dateRange}</span></p>
+        )}
         <div className="period-switch" role="group" aria-label="Date range">
           {periods.map((value) => (
             <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)}>
@@ -59,13 +77,29 @@ export function HomePage() {
 
       {loading && <RequestStatus title="Loading market insights…" />}
       {error && <RequestStatus title="Could not load market insights" error={error} retry={retry} />}
-      {data && !latest && (
+      {data && !hasPostingsInRange && (
         <section className="insights-panel job-empty">
           <h2>No daily insights yet</h2>
           <p>Posting activity will appear once dated listings are available for this view.</p>
         </section>
       )}
-      {data && latest && <InsightsDashboard key={scope + latest} latest={latest} dates={dates} period={period} rows={data.days} showDetails={showDetails} />}
+      {data && hasPostingsInRange && <InsightsDashboard key={scope + latest} latest={latest} dates={dates} period={period} rows={data.days} showDetails={showDetails} />}
+      {!showDetails && (
+        <section className="insights-panel scope-note" aria-labelledby="scope-note-title">
+          <div className="panel-heading">
+            <div>
+              <h2 id="scope-note-title">Skills and responsibilities</h2>
+              <p>Available for software engineering roles.</p>
+            </div>
+          </div>
+          <button className="secondary-action" type="button" onClick={() => {
+            changeScope("software-engineer")
+            engineeringScope.current?.focus()
+          }}>
+            View Software Engineer insights <ArrowRight size={15} aria-hidden="true" />
+          </button>
+        </section>
+      )}
     </div>
   )
 }

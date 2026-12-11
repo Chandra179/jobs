@@ -10,6 +10,7 @@ export type Job = {
   workplace_type?: Workplace
   employment_type?: string
   description?: string
+  description_headings?: { text: string; level: number }[]
   published_at?: string
   url: string
   apply_url?: string
