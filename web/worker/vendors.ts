@@ -1,6 +1,6 @@
 import { XMLParser, XMLValidator } from "fast-xml-parser"
 
-import { parseDescription } from "./description.ts"
+import { hasDescriptionMarkup, normalizeDescriptionText, parseDescription } from "../shared/description-markup.ts"
 import { extractExperience } from "./experience.ts"
 import type { Feed, Source } from "./feeds.ts"
 import type { Posting } from "./types.ts"
@@ -164,16 +164,10 @@ export function postingIdentity(feed: Feed, row: VendorRecord) {
 
 function descriptions(parts: string[]) {
   const parsed = parts.map(parseDescription)
-  function normalizeText(text: string, preserveIndent = false) {
-    return text.split(/\r\n?|\n/u).map((line) => {
-      const indent = preserveIndent ? /^([ ]*)(?=• |[+-]?\d+\. )/u.exec(line)?.[1] ?? "" : ""
-      return indent + line.trim().replace(/\s+/gu, " ")
-    }).join("\n").replace(/\n{3,}/gu, "\n\n").trim()
-  }
   const evidence = parsed.map((part) => part.blocks).filter((part) => part.trim())
-  const description = evidence.map((part) => normalizeText(part)).join("\n\n")
+  const description = evidence.map((part) => normalizeDescriptionText(part)).join("\n\n")
   const formatted = parsed.some((part) => part.formatted !== undefined)
-    ? parsed.map((part) => normalizeText(part.formatted ?? part.blocks, true)).filter(Boolean).join("\n\n")
+    ? parsed.map((part) => normalizeDescriptionText(part.formatted ?? part.blocks, true)).filter(Boolean).join("\n\n")
     : undefined
   return { description, formatted, blocks: evidence.join("\n"), headings: parsed.flatMap((part) => part.headings) }
 }
@@ -182,7 +176,9 @@ export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<R
   const fields = fieldsFor(feed)
   const { companyHint, ...base } = identity
   const raw = text(read(row, fields.description))
-  let content = fields.plain ? { description: raw, formatted: undefined, blocks: raw, headings: [] } : descriptions([text(row.encoded) || raw])
+  let content = fields.plain && !hasDescriptionMarkup(raw)
+    ? { description: raw, formatted: undefined, blocks: raw, headings: [] }
+    : descriptions([text(row.encoded) || raw])
   if (feed.source === "smartrecruiters") {
     content = descriptions(["jobDescription", "qualifications", "additionalInformation"].map((key) => text(read(row, "jobAd.sections." + key + ".text"))))
   } else if (feed.source === "recruitee") {
@@ -200,12 +196,12 @@ export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<R
       }]
     })
     content = {
-      description: [raw, ...extra.map((part) => part.description)].filter(Boolean).join("\n\n"),
-      formatted: extra.some((part) => part.formatted)
-        ? [raw, ...extra.map((part) => part.formatted ?? part.description)].filter(Boolean).join("\n\n")
+      description: [content.description, ...extra.map((part) => part.description)].filter(Boolean).join("\n\n"),
+      formatted: content.formatted || extra.some((part) => part.formatted)
+        ? [content.formatted ?? content.description, ...extra.map((part) => part.formatted ?? part.description)].filter(Boolean).join("\n\n")
         : undefined,
-      blocks: [raw, ...extra.map((part) => part.blocks)].filter(Boolean).join("\n"),
-      headings: extra.flatMap((part) => part.headings),
+      blocks: [content.blocks, ...extra.map((part) => part.blocks)].filter(Boolean).join("\n"),
+      headings: [...content.headings, ...extra.flatMap((part) => part.headings)],
     }
   }
 

@@ -1,3 +1,4 @@
+import { hasDescriptionMarkup, normalizeDescriptionText, parseDescription } from "../../shared/description-markup.ts"
 import type { Job } from "../api/jobs"
 
 const responsibilities = /^(?:(?:key|main|primary) )?(?:(?:roles and )?responsibilities|duties)$|^what you(?:['’]ll| will) do$/iu
@@ -48,6 +49,13 @@ function readList(lines: string[], start: number, first: NonNullable<ReturnType<
 }
 
 export function jobDescriptionBlocks(description: string, sourceHeadings: Job["description_headings"] = [], formatted = false) {
+  if (hasDescriptionMarkup(description)) {
+    const parsed = parseDescription(description)
+    description = normalizeDescriptionText(parsed.formatted ?? parsed.blocks, true)
+    sourceHeadings = [...sourceHeadings, ...parsed.headings]
+    formatted = formatted || parsed.formatted !== undefined
+  }
+
   const blocks: ({ kind: "p" | "h4" | "h5"; text: string } | DescriptionList)[] = []
   const headings = new Map(sourceHeadings.map(({ text, level }) => [text, level]))
   const firstLevel = Math.min(...headings.values())

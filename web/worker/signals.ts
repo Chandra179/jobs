@@ -1,4 +1,4 @@
-import { descriptionBlocks } from "./description.ts"
+import { descriptionBlocks } from "../shared/description-markup.ts"
 import { responsibilityCandidates } from "./responsibility-sections.ts"
 import type { Posting } from "./types.ts"
 

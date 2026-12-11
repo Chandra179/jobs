@@ -3,13 +3,30 @@ import { decodeHTML } from "entities"
 
 const blockTags = new Set("br p div section article li td th tr h1 h2 h3 h4 h5 h6".split(" "))
 const hiddenTags = new Set(["script", "style", "template"])
+const encodedBlock = /&(?:amp(?:;|&semi;))*(?:lt|#0*60|#x0*3c)(?:;|&semi;)(?:article|blockquote|br|div|h[1-6]|li|ol|p|section|table|ul)(?=[\s/&>])/iu
+const rawBlock = /<\/(?:article|blockquote|div|h[1-6]|li|ol|p|section|table|ul)\s*>|<br\s*\/?>/iu
+
+export function hasDescriptionMarkup(text: string) {
+  return rawBlock.test(text) || encodedBlock.test(text)
+}
+
+export function normalizeDescriptionText(text: string, preserveIndent = false) {
+  return text.split(/\r\n?|\n/u).map((line) => {
+    const indent = preserveIndent ? /^([ ]*)(?=• |[+-]?\d+\. )/u.exec(line)?.[1] ?? "" : ""
+    return indent + line.trim().replace(/\s+/gu, " ")
+  }).join("\n").replace(/\n{3,}/gu, "\n\n").trim()
+}
 
 export function descriptionBlocks(markup: string) {
   return parseDescription(markup).blocks
 }
 
 export function parseDescription(markup: string) {
-  if (!markup.includes("<") && markup.includes("&lt;")) markup = decodeHTML(markup)
+  // Feeds can wrap escaped HTML in real markup or encode it more than once.
+  // Keep escaped examples inside preformatted code as literal text.
+  for (let layer = 0; layer < 3 && encodedBlock.test(markup) && !/<(?:code|pre)\b/iu.test(markup); layer++) {
+    markup = decodeHTML(markup)
+  }
   const blocks: string[] = []
   const formatted: string[] = []
   const headings: { text: string; level: number }[] = []

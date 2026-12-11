@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { encodeHTML } from "entities"
 
 import { jobDescriptionBlocks } from "../src/lib/job-description.ts"
 import type { Feed } from "./feeds.ts"
@@ -37,4 +38,24 @@ test("recognizes explicit lists in older text while leaving standalone prose int
   const blocks = jobDescriptionBlocks(description)
   assert.deepEqual(blocks.map(({ kind }) => kind), ["p", "p", "h4", "h5", "ul", "h4", "ol"])
   assert.deepEqual(blocks[1], { kind: "p", text: "- This standalone sentence is prose." })
+})
+
+test("unwraps descriptions with multiple escaping layers or a mix of escaped and raw markup", () => {
+  const html = '<div class="content-intro"><p>About our team&nbsp;<a href="https://example.com">Learn more</a>.</p></div>'
+    + "<h2>Responsibilities</h2><ul><li>Coordinate launches.</li></ul><script>Internal markup</script>"
+  const feed: Feed = { source: "greenhouse", board: "test", url: "https://example.com/jobs" }
+  for (const content of [encodeHTML(encodeHTML(html)), "<div>" + encodeHTML(html) + "</div>"]) {
+    const row = { id: 1, title: "Program manager", absolute_url: "https://example.com/jobs/1", content }
+    const identity = postingIdentity(feed, row)
+    assert.ok(identity)
+    const { posting } = normalize(feed, row, identity, {})
+    assert.doesNotMatch(posting.description ?? "", /<|&lt;|Internal markup/)
+    assert.deepEqual(jobDescriptionBlocks(content), [
+      { kind: "p", text: "About our team Learn more." },
+      { kind: "h4", text: "Responsibilities" },
+      { kind: "ul", items: [{ text: "Coordinate launches.", number: undefined, lists: [] }] },
+    ])
+    assert.deepEqual(jobDescriptionBlocks(posting.description_formatted ?? "", posting.description_headings, true), jobDescriptionBlocks(content))
+  }
+  assert.deepEqual(jobDescriptionBlocks("Work with datasets < 10 GB."), [{ kind: "p", text: "Work with datasets < 10 GB." }])
 })
