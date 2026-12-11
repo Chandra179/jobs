@@ -30,7 +30,7 @@
     {
       "binding": "DB",
       "database_name": "jobs",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "e5aaa6e5-ce6e-4670-95b1-d5971307ba75",
       "migrations_dir": "cloudflare/migrations"
     }
   ]
