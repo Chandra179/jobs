@@ -137,7 +137,14 @@ try {
     try {
       assert.equal(response.status, go.status)
       if (response.ok) {
-        for (const day of [...(go.body.days ?? []), ...(result.days ?? [])]) delete day.updated_at
+        for (const day of [...(go.body.days ?? []), ...(result.days ?? [])]) {
+          delete day.updated_at
+          // The Worker classifies sections before matching duties. The Go
+          // reference retains its original extractor.
+          delete day.payload.responsibilities
+          delete day.payload.posts_with_responsibility_candidates
+          delete day.payload.posts_matching_tracked_themes
+        }
         if (result.sources) {
           const reference = new Set(go.body.sources.map((source) => source.source))
           const extra = result.sources.filter((source) => !reference.has(source.source))
