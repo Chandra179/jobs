@@ -1,5 +1,6 @@
 import { indexToken, searchTokens } from "./terms.ts"
-import { feeds, type Database, type SQLValue } from "./types.ts"
+import { feeds } from "./feeds.ts"
+import type { Database, SQLValue } from "./types.ts"
 
 const staleAge = 24 * 60 * 60 * 1000
 const experienceQuery = /(?:^|[\s,])(?:(with|requiring|requires|having)\s+)?(?:(at\s+least|minimum(?:\s+of)?)\s+)?([0-9]+(?:\.[0-9]{1,2})?)\s*(\+)?\s*(years?|yrs?|y|months?|mos?|exp(?:erience)?)\.?(?:\s*(\+))?(?:\s+(?:of\s+)?(?:(?:work|professional)\s+)?experience)?\s*$/i

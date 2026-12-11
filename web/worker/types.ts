@@ -1,8 +1,4 @@
-export type Feed = { source: "greenhouse" | "himalayas"; board?: string; url: string; cron: string }
-export const feeds: readonly Feed[] = [
-  { source: "greenhouse", board: "stripe", url: "https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true", cron: "0 * * * *" },
-  { source: "himalayas", url: "https://himalayas.app/jobs/api/search", cron: "15 * * * *" },
-]
+import type { Feed } from "./feeds.ts"
 
 export type SQLValue = string | number | null
 export interface Statement {
@@ -47,6 +43,6 @@ export type Posting = {
   expires_at?: string
   tags?: string[]
   eligible_countries?: string[]
-  salary?: { min?: number; max?: number; currency?: string; period?: string }
+  salary?: { min?: number; max?: number; currency?: string; period?: string; text?: string }
   experience?: Experience
 }

@@ -1,10 +1,54 @@
+import { XMLParser, XMLValidator } from "fast-xml-parser"
+
 import { descriptionBlocks } from "./description.ts"
 import { extractExperience } from "./experience.ts"
-import type { Feed, Posting } from "./types.ts"
+import type { Feed, Source } from "./feeds.ts"
+import type { Posting } from "./types.ts"
 
 export type VendorRecord = Record<string, unknown>
-function record(value: unknown): VendorRecord {
+type Fields = {
+  collection?: string; id?: string; title: string; company?: string; location?: string
+  employment?: string; description?: string; plain?: boolean; url?: string; apply?: string
+  published?: string; expires?: string; tags?: string
+}
+
+const jsonFields: Partial<Record<Source, Fields>> = {
+  jobicy: { collection: "jobs", id: "id", title: "jobTitle", company: "companyName", location: "jobGeo", employment: "jobType", description: "jobDescription", url: "url", published: "pubDate", expires: "expiryDate", tags: "jobIndustry" },
+  himalayas: { collection: "jobs", id: "guid", title: "title", company: "companyName", employment: "employmentType", description: "description", url: "applicationLink", apply: "applicationLink", published: "pubDate", expires: "expiryDate", tags: "categories" },
+  remotive: { collection: "jobs", id: "id", title: "title", company: "company_name", location: "candidate_required_location", employment: "job_type", description: "description", url: "url", published: "publication_date", tags: "tags" },
+  arbeitnow: { collection: "data", id: "slug", title: "title", company: "company_name", location: "location", employment: "job_types", description: "description", url: "url", published: "created_at", tags: "tags" },
+  "remote-ok": { id: "id", title: "position", company: "company", location: "location", description: "description", url: "url", apply: "apply_url", published: "date", tags: "tags" },
+  greenhouse: { collection: "jobs", id: "id", title: "title", company: "company_name", location: "location.name", description: "content", url: "absolute_url", published: "first_published", expires: "application_deadline" },
+  lever: { id: "id", title: "text", location: "categories.location", employment: "categories.commitment", description: "descriptionPlain", plain: true, url: "hostedUrl", apply: "applyUrl", published: "createdAt" },
+  ashby: { collection: "jobs", id: "id", title: "title", location: "location", employment: "employmentType", description: "descriptionPlain", plain: true, url: "jobUrl", apply: "applyUrl", published: "publishedAt" },
+  smartrecruiters: { collection: "content", id: "id", title: "name", company: "company.name", location: "location.fullLocation", employment: "typeOfEmployment.label", url: "postingUrl", apply: "applyUrl", published: "releasedDate" },
+  recruitee: { collection: "offers", id: "id", title: "title", company: "company_name", location: "location", employment: "employment_type_code", description: "description", url: "careers_url", apply: "careers_apply_url", published: "published_at", expires: "close_at", tags: "tags" },
+  workable: { collection: "jobs", id: "shortcode", title: "title", employment: "employment_type", description: "description", url: "url", apply: "application_url", published: "published_on" },
+  "working-nomads": { title: "title", company: "company_name", location: "location", description: "description", url: "url", published: "pub_date", tags: "tags" },
+  "awesome-jobs-vietnam": { id: "number", title: "title", description: "body", plain: true, url: "html_url", published: "created_at" },
+  "taiwan-frontend-jobs": { id: "number", title: "title", description: "body", plain: true, url: "html_url", published: "created_at" },
+  "hacker-news": { id: "id", title: "title", description: "text", apply: "url", published: "time" },
+}
+
+const rss: Fields = { id: "guid", title: "title", location: "region", employment: "type", description: "description", url: "link", published: "pubDate", expires: "expires_at" }
+const atom: Fields = { id: "id", title: "title", company: "author.name", description: "summary", published: "published" }
+const remoteSources = new Set<Source>(["jobicy", "himalayas", "remotive", "remote-ok", "working-nomads", "we-work-remotely"])
+
+function fieldsFor(feed: Feed): Fields {
+  if (feed.format === "rss") return rss
+  if (feed.format === "atom") return atom
+  const fields = jsonFields[feed.source]
+  if (!fields) throw new Error("Missing vendor field configuration for " + feed.source)
+  return fields
+}
+
+export function record(value: unknown): VendorRecord {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as VendorRecord : {}
+}
+
+function read(row: VendorRecord, path?: string): unknown {
+  if (!path) return undefined
+  return path.split(".").reduce<unknown>((value, key) => record(value)[key], row)
 }
 
 function list(value: unknown) {
@@ -12,11 +56,11 @@ function list(value: unknown) {
     .flatMap((item: unknown) => typeof item === "string" && item.trim() ? [item.trim()] : [])
 }
 
-function text(value: unknown) {
+export function text(value: unknown): string {
   if (typeof value === "string") return value.trim()
   if (typeof value === "number") return String(value)
   if (Array.isArray(value)) return list(value).join(", ")
-  return ""
+  return typeof record(value)["#text"] === "string" ? text(record(value)["#text"]) : ""
 }
 
 function url(value: unknown) {
@@ -40,59 +84,164 @@ function time(value: unknown) {
     : date.toISOString().replace(/\.(\d*?)0*Z$/, (_, digits: string) => digits ? "." + digits + "Z" : "Z")
 }
 
-function salary(row: VendorRecord) {
-  const amount = (value: unknown) => {
-    const number = Number(text(value))
+function salary(row: VendorRecord, minKey?: string, maxKey?: string, currencyKey?: string, periodKey?: string, textKey?: string) {
+  const amount = (key?: string) => {
+    const number = Number(text(read(row, key)))
     if (number > 0 && number < 1e15) return number
   }
-  const min = amount(row.minSalary)
-  const max = amount(row.maxSalary)
-  if (min !== undefined || max !== undefined) {
-    return { min, max, currency: text(row.currency) || undefined, period: text(row.salaryPeriod) || undefined }
+  const min = amount(minKey)
+  const max = amount(maxKey)
+  const label = text(read(row, textKey)) || undefined
+  if (min !== undefined || max !== undefined || label) {
+    return {
+      min, max, currency: text(read(row, currencyKey)) || undefined,
+      period: text(read(row, periodKey)) || undefined, text: label,
+    }
   }
 }
 
-export function vendorRows(raw: unknown) {
-  const rows = record(raw).jobs
-  if (!Array.isArray(rows)) throw new Error("Vendor response did not contain a jobs array")
-  return rows.map(record)
+function workplace(value: unknown, remote: unknown = false, hybrid: unknown = false) {
+  switch (text(value).toLowerCase()) {
+    case "on-site": case "onsite": case "on_site": return "onsite"
+    case "hybrid": return "hybrid"
+    case "remote": return "remote"
+    default: return hybrid === true ? "hybrid" : remote === true ? "remote" : undefined
+  }
+}
+
+export function jsonRows(feed: Feed, raw: unknown): unknown[] {
+  const collection = feed.details === "hacker-news" ? undefined : fieldsFor(feed).collection
+  const rows = collection ? record(raw)[collection] : raw
+  if (!Array.isArray(rows)) throw new Error("Vendor response did not contain its jobs array")
+  return rows
+}
+
+export function xmlRows(feed: Feed, raw: string): VendorRecord[] {
+  if (/<!DOCTYPE/i.test(raw) || XMLValidator.validate(raw) !== true) throw new Error("Vendor response was not valid job feed XML")
+  const parsed = record(new XMLParser({ removeNSPrefix: true, ignoreAttributes: false, parseTagValue: false }).parse(raw))
+  const parent = feed.format === "atom" ? parsed.feed : record(parsed.rss).channel
+  if (!parent || typeof parent !== "object") throw new Error("Vendor response did not contain its feed root")
+  const entries = record(parent)[feed.format === "atom" ? "entry" : "item"]
+  return (Array.isArray(entries) ? entries : entries ? [entries] : []).map(record)
+}
+
+export function eligibleRow(feed: Feed, row: VendorRecord) {
+  if (feed.source === "ashby") return row.isListed !== false
+  if (feed.source === "hacker-news") return row.type === "job" && row.dead !== true && row.deleted !== true
+  if (feed.source === "smartrecruiters") return row.visibility === "PUBLIC" && row.active !== false
+  if (feed.source === "awesome-jobs-vietnam" || feed.source === "taiwan-frontend-jobs") {
+    if (row.pull_request != null || row.state === "closed") return false
+    if (feed.source === "taiwan-frontend-jobs") {
+      return !text(row.title).includes("求職") && !githubLabels(row).includes("求職")
+    }
+  }
+  return true
+}
+
+function githubLabels(row: VendorRecord) {
+  return Array.isArray(row.labels) ? row.labels.map((label) => text(record(label).name)).filter(Boolean) : []
 }
 
 export function postingIdentity(feed: Feed, row: VendorRecord) {
-  const stripe = feed.source === "greenhouse"
-  const link = url(stripe ? row.absolute_url : row.applicationLink)
-  const title = text(row.title).replace(/\s+/gu, " ")
+  const fields = fieldsFor(feed)
+  const rawTitle = text(read(row, fields.title))
+  const separator = feed.source === "we-work-remotely" ? rawTitle.indexOf(": ") : -1
+  const title = (separator >= 0 ? rawTitle.slice(separator + 2) : rawTitle).trim().replace(/\s+/gu, " ")
+  const companyHint = separator >= 0 ? rawTitle.slice(0, separator).trim() : undefined
+  const sourceID = text(read(row, fields.id))
+  let link = url(read(row, fields.url))
+  if (feed.source === "hacker-news" && sourceID) link = "https://news.ycombinator.com/item?id=" + sourceID
+  if (feed.format === "atom") {
+    const links = (Array.isArray(row.link) ? row.link : [row.link]).map(record)
+    const alternate = links.find((item) => !item["@_rel"] || item["@_rel"] === "alternate")
+    link = url(alternate?.["@_href"])
+  }
   if (!title || !link) return null
-  const source_id = text(stripe ? row.id : row.guid) || link
-  const id = [feed.source, feed.board, source_id].filter(Boolean).join(":")
-  return { id, title, source_id, url: link }
+  const source_id = sourceID || link
+  const id = [feed.source, feed.board?.toLowerCase(), source_id].filter(Boolean).join(":")
+  return { id, title, source_id, url: link, companyHint }
 }
 
-export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<ReturnType<typeof postingIdentity>>) {
-  const stripe = feed.source === "greenhouse"
-  const blocks = descriptionBlocks(text(stripe ? row.content : row.description))
-  const restrictions = stripe ? [] : list(row.locationRestrictions)
-  const tags = stripe ? [] : list(row.categories)
+function descriptions(parts: string[]) {
+  const evidence = parts.map(descriptionBlocks).filter((part) => part.trim())
+  return { description: evidence.map((part) => part.trim().replace(/\s+/gu, " ")).join("\n\n"), blocks: evidence.join("\n") }
+}
+
+export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<ReturnType<typeof postingIdentity>>, defaults: VendorRecord) {
+  const fields = fieldsFor(feed)
+  const { companyHint, ...base } = identity
+  const raw = text(read(row, fields.description))
+  let content = fields.plain ? { description: raw, blocks: raw } : descriptions([text(row.encoded) || raw])
+  if (feed.source === "smartrecruiters") {
+    content = descriptions(["jobDescription", "qualifications", "additionalInformation"].map((key) => text(read(row, "jobAd.sections." + key + ".text"))))
+  } else if (feed.source === "recruitee") {
+    content = descriptions([raw, text(row.requirements)])
+  } else if (feed.source === "lever" && Array.isArray(row.lists)) {
+    const extra = row.lists.map(record).flatMap((section) => {
+      const content = descriptions([text(section.content)])
+      const title = text(section.text)
+      return content.description ? [{ description: [title, content.description].filter(Boolean).join("\n"), blocks: [title, content.blocks].filter(Boolean).join("\n") }] : []
+    })
+    content = {
+      description: [raw, ...extra.map((part) => part.description)].filter(Boolean).join("\n\n"),
+      blocks: [raw, ...extra.map((part) => part.blocks)].filter(Boolean).join("\n"),
+    }
+  }
+
+  let company = companyHint || text(read(row, fields.company))
+  let location = text(read(row, fields.location))
+  let workplaceType = remoteSources.has(feed.source) ? "remote" : undefined
+  let eligibleCountries: string[] = []
+  let tags = list(read(row, fields.tags))
+  let compensation: Posting["salary"]
+  switch (feed.source) {
+    case "jobicy": compensation = salary(row, "salaryMin", "salaryMax", "salaryCurrency", "salaryPeriod"); break
+    case "himalayas":
+      eligibleCountries = list(row.locationRestrictions)
+      location = eligibleCountries.join(", ") || "Worldwide"
+      compensation = salary(row, "minSalary", "maxSalary", "currency", "salaryPeriod")
+      break
+    case "remotive": compensation = salary(row, undefined, undefined, undefined, undefined, "salary"); break
+    case "remote-ok": compensation = salary(row, "salary_min", "salary_max"); break
+    case "arbeitnow": workplaceType = workplace(undefined, row.remote); break
+    case "lever":
+      company = feed.board ?? company
+      workplaceType = workplace(row.workplaceType)
+      compensation = salary(row, "salaryRange.min", "salaryRange.max", "salaryRange.currency", "salaryRange.interval")
+      break
+    case "ashby":
+      company = feed.board ?? company
+      workplaceType = workplace(row.workplaceType, row.isRemote)
+      if (row.shouldDisplayCompensationOnJobPostings === true) {
+        compensation = salary(row, undefined, undefined, undefined, undefined, "compensation.compensationTierSummary")
+      }
+      break
+    case "smartrecruiters": workplaceType = workplace(undefined, read(row, "location.remote"), read(row, "location.hybrid")); break
+    case "recruitee":
+      workplaceType = workplace(undefined, row.remote, row.hybrid) ?? (row.on_site === true ? "onsite" : undefined)
+      compensation = salary(row, "salary.min", "salary.max", "salary.currency", "salary.period")
+      break
+    case "workable":
+      company = text(defaults.name)
+      workplaceType = workplace(undefined, row.telecommuting)
+      location = [row.city, row.state, row.country].map(text).filter(Boolean).join(", ")
+      break
+    case "awesome-jobs-vietnam": case "taiwan-frontend-jobs": tags = githubLabels(row); break
+  }
+
   const structuredText = text(record(row.experienceRequirements).monthsOfExperience)
   const structuredValue = structuredText === "" ? NaN : Number(structuredText)
   const structured = text(row.experienceRequirements).toLowerCase() === "no requirements" ? 0
     : structuredValue >= 0 && structuredValue <= 1200 ? Math.ceil(structuredValue) : undefined
   const posting: Posting = {
-    ...identity,
-    source: feed.source,
-    board: feed.board,
-    company: text(stripe ? row.company_name : row.companyName) || undefined,
-    location: stripe ? text(record(row.location).name) || undefined : restrictions.join(", ") || "Worldwide",
-    workplace_type: stripe ? undefined : "remote",
-    employment_type: stripe ? undefined : text(row.employmentType) || undefined,
-    description: blocks.trim().replace(/\s+/gu, " ") || undefined,
-    apply_url: stripe ? undefined : identity.url,
-    published_at: time(stripe ? row.first_published : row.pubDate),
-    expires_at: time(stripe ? row.application_deadline : row.expiryDate),
-    eligible_countries: restrictions.length ? restrictions : undefined,
-    tags: tags.length ? tags : undefined,
-    salary: stripe ? undefined : salary(row),
-    experience: extractExperience(identity.title, blocks, structured),
+    ...base, source: feed.source, board: feed.board, company: company || undefined,
+    location: location || undefined, workplace_type: workplaceType,
+    employment_type: text(read(row, fields.employment)) || undefined,
+    description: content.description || undefined, apply_url: url(read(row, fields.apply)) || undefined,
+    published_at: time(read(row, fields.published)), expires_at: time(read(row, fields.expires)),
+    eligible_countries: eligibleCountries.length ? eligibleCountries : undefined,
+    tags: tags.length ? tags : undefined, salary: compensation,
+    experience: extractExperience(identity.title, content.blocks, structured),
   }
-  return { posting, blocks }
+  return { posting, blocks: content.blocks }
 }

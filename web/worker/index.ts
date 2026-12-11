@@ -1,6 +1,7 @@
 import { refreshFeed } from "./refresh.ts"
 import { insights, QueryError, search } from "./routes.ts"
-import { feeds, type Env } from "./types.ts"
+import { scheduledFeed } from "./feeds.ts"
+import type { Env } from "./types.ts"
 
 const api = new Map([["/api/jobs/insights", insights], ["/api/jobs/search", search]])
 
@@ -25,8 +26,8 @@ export default {
   },
 
   async scheduled(controller: { cron: string; scheduledTime: number }, env: Env) {
-    const feed = feeds.find((item) => item.cron === controller.cron)
-    if (!feed) throw new Error("Unknown Jobs feed schedule: " + controller.cron)
+    const feed = scheduledFeed(controller.cron, controller.scheduledTime)
+    if (!feed) return
     await refreshFeed(env.DB, feed, fetch, controller.scheduledTime)
   },
 }

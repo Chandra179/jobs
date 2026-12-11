@@ -164,8 +164,9 @@ The Worker serves the React app and handles `/api/jobs/search` and
 `/api/jobs/insights` directly against D1. The Cloudflare build uses TypeScript
 and needs no Go runtime. The Go service remains available for comparing results.
 
-Cron refreshes the Stripe Greenhouse board on the hour and Himalayas at minute
-15 (UTC). Each refresh reads the same first listing batch as Go. Search reads
+One Cron Trigger runs every three minutes and rotates through the 20 feeds.
+Stripe runs on the hour and Himalayas at minute 15 (UTC). Remotive refreshes
+every six hours. Each refresh reads the same first listing batch as Go. Search reads
 the latest successful snapshot and reports a stale source for up to 24 hours
 after a failed refresh. Older observations stay in the daily insights after
 their listings leave the feed. Unchanged feed responses skip reprocessing.
@@ -177,12 +178,15 @@ tests do not enforce the hosted Workers Free CPU limit.
 #### Local Workers development
 
 Install the frontend dependencies and run `make cf-local` to build the UI,
-apply the local D1 migration, and start Wrangler on port 8787. Trigger each
-refresh against the local Worker to populate the database:
+apply the local D1 migrations, and start Wrangler on port 8787. To populate
+the local database, invoke the Cron Trigger from Local Explorer. Supply an
+epoch timestamp in the feed's UTC slot. The example uses Stripe's slot.
 
 ```sh
-curl --get --data-urlencode 'cron=0 * * * *' http://localhost:8787/__scheduled
-curl --get --data-urlencode 'cron=15 * * * *' http://localhost:8787/__scheduled
+stripe_slot=$(( $(date +%s) / 3600 * 3600000 ))
+curl --fail -X POST 'http://localhost:8787/cdn-cgi/local/explorer/api/local/scheduled?worker=jobs' \
+  -H 'Content-Type: application/json' \
+  --data "{\"cron\":\"*/3 * * * *\",\"scheduled_time\":$stripe_slot}"
 ```
 
 Run the parity comparison with both vendor responses saved in a single
@@ -216,4 +220,4 @@ make cf-deploy
 
 The first Cron runs populate the production database. Existing SQLite insights
 are separate, so a fresh D1 database starts with the history it collects from
-the two configured feeds.
+the configured feeds.

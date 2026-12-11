@@ -1,12 +1,15 @@
 import { deleteEmptyDays, updateDaily } from "./insights.ts"
+import type { Feed } from "./feeds.ts"
 import { observe } from "./signals.ts"
 import { indexTerms } from "./terms.ts"
-import type { Database, Feed, Statement } from "./types.ts"
-import { normalize, postingIdentity, vendorRows } from "./vendors.ts"
+import type { Database, Statement } from "./types.ts"
+import { eligibleRow, jsonRows, normalize, postingIdentity, record, text, xmlRows, type VendorRecord } from "./vendors.ts"
 
 const hour = 60 * 60 * 1000
 const maxResponseBytes = 32 * 1024 * 1024
-const maxBatchBytes = 500_000
+// D1 allows up to 2 MB for a bound string. A larger chunk also accommodates
+// provider listings with unusually long descriptions without truncation.
+const maxBatchBytes = 1_000_000
 const encode = new TextEncoder()
 // Bump when stored normalization or signals need rebuilding from the feed.
 const normalizationVersion = "1:"
@@ -64,18 +67,18 @@ async function bodyBytes(response: Response) {
   return body
 }
 
-async function postingStatements(db: Database, feed: Feed, input: unknown, now: number): Promise<Statement[]> {
-  const rows = vendorRows(input)
+async function postingStatements(db: Database, feed: Feed, rows: VendorRecord[], defaults: VendorRecord, now: number): Promise<Statement[]> {
   const unique = new Map<string, {
     row: (typeof rows)[number]
     identity: NonNullable<ReturnType<typeof postingIdentity>>
   }>()
   for (const row of rows) {
+    if (!eligibleRow(feed, row)) continue
     const identity = postingIdentity(feed, row)
     if (identity && !unique.has(identity.id)) unique.set(identity.id, { row, identity })
   }
   // A malformed non-empty response must not replace the last successful snapshot.
-  if (!unique.size && rows.length) throw new Error("No valid listings in vendor response")
+  if (!unique.size && rows.some((row) => eligibleRow(feed, row))) throw new Error("No valid listings in vendor response")
   const ids = JSON.stringify([...unique.keys()])
   const prior = await db.prepare("SELECT id, input_hash FROM jobs WHERE id IN (SELECT value FROM json_each(?))").bind(ids)
     .all<{ id: string; input_hash: string }>()
@@ -91,9 +94,9 @@ async function postingStatements(db: Database, feed: Feed, input: unknown, now: 
   }
 
   for (const { row, identity } of unique.values()) {
-    const hash = await digest(encode.encode(JSON.stringify(row)))
+    const hash = await digest(encode.encode(JSON.stringify(feed.source === "workable" ? [row, defaults.name] : row)))
     if (hashes.get(identity.id) === hash) continue
-    const { posting, blocks } = normalize(feed, row, identity)
+    const { posting, blocks } = normalize(feed, row, identity, defaults)
     const expires = posting.expires_at ? Date.parse(posting.expires_at) : null
     const observation = expires === null || expires > now ? observe(posting, blocks) : null
     const post_date = posting.published_at?.slice(0, 10)
@@ -125,10 +128,47 @@ async function postingStatements(db: Database, feed: Feed, input: unknown, now: 
   )
 }
 
-function retryTime(value: string | null, now: number) {
-  if (!value) return now + hour
+function retryTime(value: string | null, now: number, normal: number) {
+  if (!value) return normal
   const retry = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value)
-  return Number.isSafeInteger(retry) ? Math.max(now + hour, retry) : now + hour
+  return Number.isSafeInteger(retry) ? Math.max(normal, retry) : normal
+}
+
+class VendorResponseError extends Error {
+  constructor(readonly retryAfter: string | null, status: number) {
+    super("Vendor returned HTTP " + status)
+  }
+}
+
+async function fetchVendorBody(response: Response) {
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new VendorResponseError(response.headers.get("Retry-After"), response.status)
+  }
+  return bodyBytes(response)
+}
+
+async function fetchDetails(feed: Feed, raw: unknown, request: (url: string) => Promise<Response>) {
+  const candidates = jsonRows(feed, raw).slice(0, 10)
+  const details: VendorRecord[] = []
+  for (let start = 0; start < candidates.length; start += 4) {
+    const batch = await Promise.all(candidates.slice(start, start + 4).map(async (row) => {
+      const id = text(feed.details === "hacker-news" ? row : record(row).id)
+      if (!/^[A-Za-z0-9_-]+$/.test(id)) return null
+      const url = feed.details === "hacker-news"
+        ? "https://hacker-news.firebaseio.com/v0/item/" + id + ".json"
+        : "https://api.smartrecruiters.com/v1/companies/" + feed.board + "/postings/" + id
+      const result = await request(url)
+      if ([404, 410].includes(result.status)) {
+        await result.body?.cancel()
+        return null
+      }
+      const detail = JSON.parse(new TextDecoder().decode(await fetchVendorBody(result)))
+      return detail === null ? null : record(detail)
+    }))
+    details.push(...batch.filter((row): row is VendorRecord => row !== null))
+  }
+  return details
 }
 
 export async function refreshFeed(db: Database, feed: Feed, fetchVendor = fetch, now = Date.now()) {
@@ -138,20 +178,26 @@ export async function refreshFeed(db: Database, feed: Feed, fetchVendor = fetch,
     WHERE source = ? AND next_attempt <= ? AND lease_until <= ? RETURNING feed_hash
   `).bind(now + 20 * 60_000, token, feed.source, now, now).first<{ feed_hash: string | null }>()
   if (!lease) return
-  let next = now + hour
+  const next = now + (feed.intervalHours ?? 1) * hour
   try {
-    const response = await fetchVendor(feed.url, {
-      headers: { Accept: "application/json", "User-Agent": "Jobs-Job-Client/1.0" },
-      signal: AbortSignal.timeout(20_000),
+    const signal = AbortSignal.timeout(30_000)
+    const request = (url: string) => fetchVendor(url, {
+      headers: {
+        Accept: feed.format ? "application/rss+xml, application/atom+xml, application/xml, text/xml" : "application/json",
+        "User-Agent": "Jobs-Job-Client/1.0",
+      },
+      signal,
     })
-    if (!response.ok) {
-      next = retryTime(response.headers.get("Retry-After"), now)
-      await response.body?.cancel()
-      throw new Error("Vendor returned HTTP " + response.status)
+    const body = await fetchVendorBody(await request(feed.url))
+    const decode = () => new TextDecoder().decode(body)
+    const detail = feed.details ? await fetchDetails(feed, JSON.parse(decode()), request) : null
+    const feedHash = await digest(detail ? encode.encode(JSON.stringify(detail)) : body)
+    let writes: Statement[] = []
+    if (feedHash !== lease.feed_hash) {
+      const raw = feed.format || detail ? null : JSON.parse(decode())
+      const rows = detail ?? (feed.format ? xmlRows(feed, decode()) : jsonRows(feed, raw).map(record))
+      writes = await postingStatements(db, feed, rows, record(raw), now)
     }
-    const body = await bodyBytes(response)
-    const feedHash = await digest(body)
-    const writes = feedHash === lease.feed_hash ? [] : await postingStatements(db, feed, JSON.parse(new TextDecoder().decode(body)), now)
     // A superseded lease violates the NOT NULL constraint and rolls back this
     // entire batch, including the search index and daily insight updates.
     writes.push(db.prepare(`
@@ -160,10 +206,11 @@ export async function refreshFeed(db: Database, feed: Feed, fetchVendor = fetch,
     `).bind(token, now, next, feedHash, feed.source))
     await db.batch(writes)
   } catch (error) {
+    const retry = error instanceof VendorResponseError ? retryTime(error.retryAfter, now, next) : next
     await db.prepare(`
       UPDATE feed_state SET failed = 1, next_attempt = ?, lease_until = 0, lock_token = ''
       WHERE source = ? AND lock_token = ?
-    `).bind(next, feed.source, token).run()
+    `).bind(retry, feed.source, token).run()
     throw error
   }
 }

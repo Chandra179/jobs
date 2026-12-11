@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
-import { readFile, realpath } from "node:fs/promises"
+import { readFile, readdir, realpath } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { isDeepStrictEqual } from "node:util"
 import { delimiter, join, resolve } from "node:path"
@@ -48,13 +48,21 @@ try {
       contents: `
         import app from "./web/worker/index.ts";
         import { refreshFeed } from "./web/worker/refresh.ts";
-        import { feeds } from "./web/worker/types.ts";
+        import { feeds, scheduledFeed } from "./web/worker/feeds.ts";
         export default {
           ...app,
           async fetch(request, env) {
             const url = new URL(request.url);
+            if (url.pathname === "/test/rotation") {
+              const cron = url.searchParams.get("cron");
+              const hour = Math.floor(Date.now() / 3600000) * 3600000;
+              return Response.json({
+                configured: feeds.map(feed => feed.source),
+                scheduled: Array.from({ length: 20 }, (_, slot) => scheduledFeed(cron, hour + slot * 180000)?.source)
+              });
+            }
             if (url.pathname === "/test/scheduled") {
-              await app.scheduled({ cron: url.searchParams.get("cron"), scheduledTime: Date.now() }, env);
+              await app.scheduled({ cron: url.searchParams.get("cron"), scheduledTime: Number(url.searchParams.get("time")) }, env);
               return new Response(null, { status: 204 });
             }
             if (url.pathname === "/test/refresh") {
@@ -96,15 +104,23 @@ try {
     },
   }))
   const db = await runtime.getD1Database("DB")
-  const migration = await readFile("cloudflare/migrations/0001_jobs.sql", "utf8")
-  const statements = migration.trim().split(/;\n(?=\n|CREATE|INSERT)/).map((sql) => db.prepare(sql.trim()))
-  await db.batch(statements)
+  for (const file of (await readdir("cloudflare/migrations")).filter((name) => name.endsWith(".sql")).sort()) {
+    const migration = await readFile(join("cloudflare/migrations", file), "utf8")
+    const statements = migration.trim().split(/;\n(?=\n|CREATE|INSERT)/).map((sql) => db.prepare(sql.trim()))
+    await db.batch(statements)
+  }
 
   const stripeURL = Object.keys(rawFeeds)[0]
   const invoke = (route) => runtime.dispatchFetch("http://localhost" + route)
   const refresh = (source, time) => invoke("/test/refresh?source=" + source + "&now=" + time)
-  for (const cron of config.triggers.crons) {
-    const response = await invoke("/test/scheduled?cron=" + encodeURIComponent(cron))
+  assert.equal(config.triggers.crons.length, 1)
+  const rotation = await (await invoke("/test/rotation?cron=" + encodeURIComponent(config.triggers.crons[0]))).json()
+  assert.equal(rotation.configured.length, 20)
+  assert.deepEqual(rotation.scheduled.sort(), rotation.configured.sort())
+  const hourStart = Math.floor(Date.now() / 3_600_000) * 3_600_000
+  for (const minute of [0, 15]) {
+    const response = await invoke("/test/scheduled?cron=" + encodeURIComponent(config.triggers.crons[0]) +
+      "&time=" + (hourStart + minute * 60_000))
     assert.equal(response.status, 204, await response.text())
   }
   const now = Date.now()
@@ -122,6 +138,12 @@ try {
       assert.equal(response.status, go.status)
       if (response.ok) {
         for (const day of [...(go.body.days ?? []), ...(result.days ?? [])]) delete day.updated_at
+        if (result.sources) {
+          const reference = new Set(go.body.sources.map((source) => source.source))
+          const extra = result.sources.filter((source) => !reference.has(source.source))
+          assert.ok(extra.every((source) => source.status === "unavailable"))
+          result.sources = result.sources.filter((source) => reference.has(source.source))
+        }
         assert.deepEqual(result, go.body)
       }
       console.log("PASS", query, result.pagination?.total ?? "")
