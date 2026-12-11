@@ -13,7 +13,18 @@ import { dateLabel, sourceLink } from "@/lib/job-display"
 
 const workplaceLabels: Record<Workplace, string> = { remote: "Remote", hybrid: "Hybrid", onsite: "On-site" }
 const pageSize = 10
-const filterNames = ["q", "workplace_type", "candidate_experience_months"] as const
+const searchFilterNames = ["q", "workplace_type", "job_experience", "location"] as const
+const filterNames = [...searchFilterNames, "candidate_experience_months"] as const
+const locations = [
+  ["indonesia", "Indonesia"],
+  ["asia", "Asia"],
+  ["europe", "Europe"],
+  ["north-america", "North America"],
+  ["south-america", "South America"],
+  ["africa", "Africa"],
+  ["oceania", "Oceania"],
+  ["worldwide", "Worldwide"],
+] as const
 
 function experienceLabel(months?: number) {
   if (months === undefined) return null
@@ -101,13 +112,19 @@ function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; togg
 }
 
 function SearchForm({ filters, submit }: { filters: URLSearchParams; submit: (filters: URLSearchParams) => void }) {
+  const candidate = filters.get("candidate_experience_months")
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const next = new URLSearchParams()
-    for (const name of filterNames) {
+    for (const name of searchFilterNames) {
       const value = String(form.get(name) ?? "").trim()
       if (value) next.set(name, value)
+    }
+    if (next.get("job_experience") === "candidate") {
+      next.delete("job_experience")
+      if (candidate !== null) next.set("candidate_experience_months", candidate)
     }
     submit(next)
   }
@@ -126,12 +143,21 @@ function SearchForm({ filters, submit }: { filters: URLSearchParams; submit: (fi
         <ChevronDown size={15} aria-hidden="true" />
       </label>
       <label className="select-control">
-        <select name="candidate_experience_months" aria-label="Your experience" defaultValue={filters.get("candidate_experience_months") ?? ""}>
-          <option value="">Your experience</option>
-          <option value="0">Entry level · 0 years</option>
-          <option value="24">I have 2 years</option>
-          <option value="48">I have 4 years</option>
-          <option value="72">I have 6 years</option>
+        <select name="job_experience" aria-label="Job experience" defaultValue={filters.get("job_experience") ?? (candidate !== null ? "candidate" : "")}>
+          <option value="">Any experience</option>
+          <option value="internship">Internship</option>
+          <option value="none">0 years</option>
+          <option value="over-2">&gt;2 years</option>
+          <option value="over-4">&gt;4 years</option>
+          <option value="over-6">&gt;6 years</option>
+          {candidate !== null && <option value="candidate">I have {candidate} months</option>}
+        </select>
+        <ChevronDown size={15} aria-hidden="true" />
+      </label>
+      <label className="select-control">
+        <select name="location" aria-label="Location" defaultValue={filters.get("location") ?? ""}>
+          <option value="">Any location</option>
+          {locations.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
         <ChevronDown size={15} aria-hidden="true" />
       </label>

@@ -322,13 +322,13 @@
 .browse-heading { margin: 16px 0 23px; }
 .browse-heading h1 { font-size: 2.45rem; }
 .browse-heading p { margin-top: 7px; color: var(--muted-ink); font-size: .97rem; }
-.job-filters { display: grid; grid-template-columns: minmax(135px, 1fr) minmax(125px, 170px) minmax(125px, 175px) auto; gap: 10px; }
-.job-search, .select-control { position: relative; display: flex; min-height: 46px; align-items: center; gap: 10px; border: 1px solid #d6e0d5; border-radius: 8px; background: var(--paper); color: var(--muted-ink); }
+.job-filters { display: grid; grid-template-columns: minmax(135px, 1fr) repeat(3, minmax(120px, 150px)) auto; gap: 10px; }
+.job-search, .select-control { position: relative; display: flex; min-width: 0; min-height: 46px; align-items: center; gap: 10px; border: 1px solid #d6e0d5; border-radius: 8px; background: var(--paper); color: var(--muted-ink); }
 .job-search:focus-within { outline: 2px solid var(--forest); outline-offset: 2px; }
 .job-search { padding-inline: 13px; }
 .job-search input { min-width: 0; width: 100%; padding: 8px 0; border: 0; outline: none !important; background: transparent; color: var(--ink); font-size: .86rem; }
 .job-search input::placeholder { color: var(--muted-ink); }
-.select-control select { width: 100%; align-self: stretch; padding: 8px 30px 8px 12px; appearance: none; border-radius: inherit; background: transparent; color: var(--ink); font-size: .82rem; font-weight: 700; }
+.select-control select { width: 100%; min-width: 0; align-self: stretch; padding: 8px 30px 8px 12px; appearance: none; border-radius: inherit; background: transparent; color: var(--ink); font-size: .82rem; font-weight: 700; text-overflow: ellipsis; }
 .select-control > svg { position: absolute; right: 11px; pointer-events: none; }
 .job-filters .search-submit { width: 100%; min-height: 46px; }
 .job-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
@@ -432,7 +432,7 @@
   .browse-heading h1 { font-size: 2.05rem; }
   .browse-heading p { font-size: .85rem; }
   .job-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .job-search, .search-submit { grid-column: 1 / -1; }
+  .job-search { grid-column: 1 / -1; }
   .job-detail { padding: 19px 16px 16px; }
   .back-to-results { display: flex; min-height: 44px; align-items: center; gap: 7px; margin: -8px 0 12px; color: var(--forest); font-size: .81rem; font-weight: 750; }
 }

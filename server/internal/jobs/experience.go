@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -39,6 +40,28 @@ func (request *searchRequest) parseExperienceQuery() error {
 		return errors.New("min_required_experience_months must be at most candidate_experience_months when both are supplied")
 	}
 	return nil
+}
+
+var jobExperienceMinimums = map[string]int{"over-2": 25, "over-4": 49, "over-6": 73}
+
+func matchesJobExperience(selection string, job *aggregator.Job) bool {
+	switch selection {
+	case "":
+		return true
+	case "internship":
+		return slices.ContainsFunc(searchTokens(job.Title+" "+job.EmploymentType), func(term string) bool {
+			return term == "intern" || term == "interns" || term == "internship" || term == "internships"
+		})
+	}
+	if job.Experience == nil || job.Experience.MinimumRequiredMonths == nil {
+		return false
+	}
+	minimum := *job.Experience.MinimumRequiredMonths
+	if selection == "none" {
+		return minimum == 0
+	}
+	threshold, ok := jobExperienceMinimums[selection]
+	return ok && minimum >= threshold
 }
 
 func (filter experienceFilter) matches(experience *aggregator.Experience) bool {

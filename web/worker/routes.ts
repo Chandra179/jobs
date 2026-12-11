@@ -1,6 +1,18 @@
 import { indexToken, searchTokens } from "./terms.ts"
 import { feeds } from "./feeds.ts"
 import type { Database, SQLValue } from "./types.ts"
+import locations from "../../server/internal/jobs/locations.json" with { type: "json" }
+
+const jobExperienceMinimums = { "over-2": 25, "over-4": 49, "over-6": 73 } as const
+const internshipTerms = ["intern", "interns", "internship", "internships"]
+const locationSeparators = ",.;/-()[]|–—\t\n\r"
+
+function locationWords(sql: string) {
+  const separated = Array.from(locationSeparators).reduce(
+    (value, separator) => "replace(" + value + ", char(" + separator.codePointAt(0) + "), ' ')", sql,
+  )
+  return "' ' || trim(replace(replace(replace(lower(" + separated + "), '  ', ' '), '  ', ' '), '  ', ' ')) || ' '"
+}
 
 const staleAge = 24 * 60 * 60 * 1000
 const experienceQuery = /(?:^|[\s,])(?:(with|requiring|requires|having)\s+)?(?:(at\s+least|minimum(?:\s+of)?)\s+)?([0-9]+(?:\.[0-9]{1,2})?)\s*(\+)?\s*(years?|yrs?|y|months?|mos?|exp(?:erience)?)\.?(?:\s*(\+))?(?:\s+(?:of\s+)?(?:(?:work|professional)\s+)?experience)?\s*$/i
@@ -77,9 +89,16 @@ export async function search(db: Database, params: URLSearchParams, now = Date.n
   const title = searchTokens(text(params, "role", 100)).map(indexToken)
   const source = text(params, "source", 50).trim()
   const workplace = params.get("workplace_type") ?? ""
+  const locationKey = params.get("location") ?? ""
+  const location = Object.hasOwn(locations, locationKey) ? locations[locationKey as keyof typeof locations] : undefined
+  const jobExperience = params.get("job_experience") ?? ""
+  const jobMinimum = Object.hasOwn(jobExperienceMinimums, jobExperience)
+    ? jobExperienceMinimums[jobExperience as keyof typeof jobExperienceMinimums] : undefined
   const sort = params.get("sort") ?? ""
   if (source && !feeds.some((feed) => feed.source === source)) throw new QueryError("job source is not enabled: " + source)
   if (workplace && !["remote", "hybrid", "onsite"].includes(workplace)) throw new QueryError("invalid workplace_type")
+  if (locationKey && !location) throw new QueryError("invalid location")
+  if (jobExperience && jobExperience !== "internship" && jobExperience !== "none" && jobMinimum === undefined) throw new QueryError("invalid job_experience")
   if (sort && sort !== "relevance" && sort !== "newest") throw new QueryError("invalid sort")
 
   const terms = searchTokens(query).map(indexToken)
@@ -94,11 +113,33 @@ export async function search(db: Database, params: URLSearchParams, now = Date.n
   }
   if (source) where("j.source = ?", source)
   if (workplace) where("j.workplace = ?", workplace)
+  if (location) {
+    const jobLocation = "coalesce(json_extract(j.doc, '$.location'), '')"
+    const words = locationWords(jobLocation)
+    const termWords = "json_extract(term.value, '$[1]')"
+    const locationMatch = "exact" in location && location.exact
+      ? words + " = " + termWords : "instr(" + words + ", " + termWords + ") > 0"
+    const terms = location.terms.map((term) => [term, " " + Array.from(term, (letter) =>
+      locationSeparators.includes(letter) ? " " : letter).join("").trim().replace(/\s+/gu, " ") + " "])
+    values.push(JSON.stringify(location.codes), JSON.stringify(terms))
+    conditions.push(`(
+      EXISTS (SELECT 1 FROM json_each(?) code WHERE upper(trim(${jobLocation})) = code.value
+        OR EXISTS (SELECT 1 FROM json_each(j.doc, '$.eligible_countries') c WHERE upper(trim(c.value)) = code.value))
+      OR EXISTS (SELECT 1 FROM json_each(?) term WHERE ${locationMatch}
+        OR EXISTS (SELECT 1 FROM json_each(j.doc, '$.eligible_countries') c WHERE lower(trim(c.value)) = json_extract(term.value, '$[0]')))
+    )`)
+  }
   if (company) where("instr(j.company, ?) > 0", company)
   if (from) where("j.post_date >= ?", from)
   if (to) where("j.post_date <= ?", to)
   if (candidate !== undefined) where("j.minimum_months <= ?", candidate)
   if (required !== undefined) where("j.minimum_months >= ?", required)
+  if (jobExperience === "none") conditions.push("j.minimum_months = 0")
+  if (jobMinimum !== undefined) where("j.minimum_months >= ?", jobMinimum)
+  if (jobExperience === "internship") {
+    where(`EXISTS (SELECT 1 FROM json_each(?) term WHERE instr(' ' || j.title_terms || ' ', ' ' || term.value || ' ') > 0
+      OR instr(${locationWords("coalesce(json_extract(j.doc, '$.employment_type'), '')")}, ' ' || term.value || ' ') > 0)`, JSON.stringify(internshipTerms))
+  }
   if (fullText) where("job_search MATCH ?", fullText)
   const matched = `
     FROM jobs j JOIN feed_state f ON f.source = j.source

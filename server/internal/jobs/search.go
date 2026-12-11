@@ -31,6 +31,7 @@ func (d *dependencies) search(ctx context.Context, request searchRequest) (searc
 	roleTerms := searchTokens(request.Role)
 	relevance := len(terms) > 0 && request.Sort != "newest"
 	company := strings.ToLower(strings.TrimSpace(request.Company))
+	location, filterLocation := locationFilters[request.Location]
 	var postedBefore *time.Time
 	if request.PostedTo != nil {
 		nextDay := request.PostedTo.AddDate(0, 0, 1)
@@ -44,6 +45,9 @@ func (d *dependencies) search(ctx context.Context, request searchRequest) (searc
 	for i := range snapshot.Jobs {
 		job := &snapshot.Jobs[i]
 		if !matchesDate(job.PublishedAt, request.PostedFrom, postedBefore) || !experience.matches(job.Experience) {
+			continue
+		}
+		if !matchesJobExperience(request.JobExperience, job) || (filterLocation && !location.matches(job)) {
 			continue
 		}
 		if company != "" && !strings.Contains(strings.ToLower(job.Company), company) {

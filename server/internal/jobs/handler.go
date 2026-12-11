@@ -20,6 +20,10 @@ func (d *dependencies) HandleSearch(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "posted_from must be on or before posted_to"})
 		return
 	}
+	if _, ok := locationFilters[request.Location]; request.Location != "" && !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid location"})
+		return
+	}
 	if err := request.parseExperienceQuery(); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
