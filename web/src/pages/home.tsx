@@ -56,8 +56,14 @@ function InsightsDashboard({ latest, rows }: { latest: string; rows: InsightsRes
     + " – " + dateLabel(latest, { month: "short", day: "numeric", year: "numeric" })
   const postings = days.reduce((sum, day) => sum + day.total_posts, 0)
   const responsibilityMatches = days.reduce((sum, day) => sum + day.posts_matching_tracked_themes, 0)
-  const skillsSeen = new Set(days.flatMap((day) => Object.keys(day.skill_counts))).size
-  const topSkills = Object.entries(selected?.skill_counts ?? {})
+  const skillTotals = new Map<string, number>()
+  for (const day of days) {
+    for (const [skill, count] of Object.entries(day.skill_counts)) {
+      skillTotals.set(skill, (skillTotals.get(skill) ?? 0) + count)
+    }
+  }
+  const skillsSeen = skillTotals.size
+  const topSkills = Array.from(skillTotals)
     .sort(([skillA, a], [skillB, b]) => b - a || skillLabel(skillA).localeCompare(skillLabel(skillB)))
     .slice(0, 6)
   const focusDate = dateLabel(selectedDate)
@@ -159,7 +165,7 @@ function InsightsDashboard({ latest, rows }: { latest: string; rows: InsightsRes
             </div>
           </div>
           <p className="chart-caption">
-            Select a date to inspect its skills and responsibilities.
+            Select a date to inspect its responsibilities.
             <span className="chart-scroll-hint" data-period={period}> Scroll to see more dates.</span>
           </p>
         </section>
@@ -168,19 +174,19 @@ function InsightsDashboard({ latest, rows }: { latest: string; rows: InsightsRes
           <div className="panel-heading">
             <div>
               <h2 id="skills-title">Top skills</h2>
-              <p>{focusDate} · {selected ? `${selected.total_posts} postings` : "No saved summary"}</p>
+              <p>{period} days · {postings} {postings === 1 ? "posting" : "postings"}</p>
             </div>
           </div>
-          {topSkills.length > 0 && selected ? (
+          {topSkills.length > 0 && postings > 0 ? (
             <ul className="skill-ranking">
               {topSkills.map(([key, count]) => (
                 <li key={key}>
                   <div><span>{skillLabel(key)}</span><strong>{count}</strong></div>
-                  <div className="skill-track" aria-hidden="true"><span style={{ width: count / selected.total_posts * 100 + "%" }} /></div>
+                  <div className="skill-track" aria-hidden="true"><span style={{ width: count / postings * 100 + "%" }} /></div>
                 </li>
               ))}
             </ul>
-          ) : <p className="panel-empty">No skill counts saved for this date.</p>}
+          ) : <p className="panel-empty">No skill counts saved for this period.</p>}
         </section>
       </div>
 
