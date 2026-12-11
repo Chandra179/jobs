@@ -212,7 +212,7 @@
 .cohort { display: flex; min-width: 0; align-items: center; gap: 10px; }
 .cohort-icon { display: grid; width: 39px; height: 39px; flex: none; place-items: center; border-radius: 8px; background: var(--wash); color: #285f47; }
 .cohort-label { display: grid; gap: 1px; }
-.cohort-label strong { font-size: .91rem; font-weight: 800; }
+.cohort-label select { width: fit-content; min-height: 30px; padding-inline: 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--ink); font-size: .91rem; font-weight: 800; }
 .cohort-label > span { display: flex; align-items: center; gap: 5px; color: var(--muted-ink); font-size: .76rem; }
 
 .period-switch { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: #edf0ea; }
@@ -229,11 +229,13 @@
   background: var(--paper);
 }
 .snapshot-metrics > div { min-width: 0; padding: 15px 24px 14px; }
+.snapshot-metrics-activity { grid-template-columns: minmax(0, 1fr); }
 .snapshot-metrics > div + div { border-left: 1px solid var(--line); }
 .snapshot-metrics dt { color: var(--muted-ink); font-size: .79rem; font-weight: 700; }
 .snapshot-metrics dd { margin: 3px 0 0; font-size: 1.8rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.25; letter-spacing: -.03em; }
 
 .insights-grid { display: grid; grid-template-columns: minmax(0, 1.73fr) minmax(0, 1fr); gap: 18px; }
+.insights-grid-activity { grid-template-columns: minmax(0, 1fr); }
 .insights-panel { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .activity-panel, .skills-panel { padding: 21px 23px 17px; }
 .panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -353,7 +355,7 @@
   .workspace { grid-template-columns: 182px minmax(0, 1fr); }
   .workspace-main { padding: 26px 25px 38px; }
   .workspace-sidebar { padding-inline: 13px; }
-  .insights-grid { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 13px; }
+  .insights-grid:not(.insights-grid-activity) { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 13px; }
   .activity-panel, .skills-panel, .responsibilities-panel { padding-inline: 17px; }
 }
 
@@ -374,10 +376,10 @@
   .masthead-copy { padding: 18px 17px; }
   .masthead-copy h1 { font-size: 2.05rem; }
   .masthead-copy p { max-width: 29ch; margin: 7px 0 13px; font-size: .82rem; }
-  .insights-toolbar { min-height: 64px; align-items: center; gap: 8px; }
+  .insights-toolbar { min-height: 64px; align-items: center; flex-wrap: wrap; gap: 8px; }
   .cohort { gap: 6px; }
   .cohort-icon { width: 29px; height: 29px; }
-  .cohort-label strong { font-size: .78rem; }
+  .cohort-label select { font-size: .78rem; }
   .cohort-label > span { font-size: .65rem; }
   .cohort-label > span svg { display: none; }
   .period-switch { gap: 1px; padding: 2px; }
@@ -386,7 +388,7 @@
   .snapshot-metrics > div { padding: 10px 9px; }
   .snapshot-metrics dt { min-height: 30px; font-size: .69rem; line-height: 1.2; }
   .snapshot-metrics dd { font-size: 1.45rem; }
-  .insights-grid, .browse-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .insights-grid:not(.insights-grid-activity), .browse-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .activity-panel, .skills-panel, .responsibilities-panel { padding: 16px 14px; }
   .chart-dates { font-size: .61rem; }
   .responsibilities-panel { margin-top: 12px; padding-bottom: 4px; }

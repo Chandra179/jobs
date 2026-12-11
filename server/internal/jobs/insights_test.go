@@ -34,12 +34,16 @@ func TestJobInsightsHandler(t *testing.T) {
 	}
 	day8 := time.Date(2026, time.December, 8, 0, 0, 0, 0, time.UTC)
 	day9 := day8.AddDate(0, 0, 1)
-	if updateErr := processor.UpdateDaily(ctx, db, processor.SoftwareEngineer, []aggregator.Job{
+	postings := []aggregator.Job{
 		{ID: "a", Title: "Software Engineer", PublishedAt: &day8, Description: "Responsibilities: Build APIs with Postgres."},
 		{ID: "b", Title: "Software Engineer", PublishedAt: &day9, Description: "Responsibilities: Build APIs with PostgreSQL."},
 		{ID: "c", Title: "Software Engineer", Description: "Postgres"},
-	}); updateErr != nil {
-		t.Fatal(updateErr)
+		{ID: "d", Title: "Marketing Strategist", PublishedAt: &day9},
+	}
+	for _, scope := range []string{processor.SoftwareEngineer, processor.AllJobs} {
+		if updateErr := processor.UpdateDaily(ctx, db, scope, postings); updateErr != nil {
+			t.Fatal(updateErr)
+		}
 	}
 	engine := gin.New()
 	engine.GET("/jobs/insights", NewDependencies(&DependenciesConfig{DB: db}).HandleInsights)
@@ -52,6 +56,8 @@ func TestJobInsightsHandler(t *testing.T) {
 		status   int
 	}{
 		{"defaults", "?search_key=software-engineer", []string{"2026-12-09", "2026-12-08"}, pagination{Page: 1, PageSize: 30, Total: 2, TotalPages: 1}, 200},
+		{"all jobs", "?search_key=all", []string{"2026-12-09", "2026-12-08"}, pagination{Page: 1, PageSize: 30, Total: 2, TotalPages: 1}, 200},
+		{"all jobs after date", "?search_key=all&posted_from=2026-12-09&page_size=1", []string{"2026-12-09"}, pagination{Page: 1, PageSize: 1, Total: 1, TotalPages: 1}, 200},
 		{"first page in range", "?search_key=software-engineer&posted_from=2026-12-08&posted_to=2026-12-09&page_size=1", []string{"2026-12-09"}, pagination{Page: 1, PageSize: 1, Total: 2, TotalPages: 2, HasNext: true}, 200},
 		{"second page", "?search_key=software-engineer&page=2&page_size=1", []string{"2026-12-08"}, pagination{Page: 2, PageSize: 1, Total: 2, TotalPages: 2}, 200},
 		{"inclusive upper bound", "?search_key=software-engineer&posted_to=2026-12-08", []string{"2026-12-08"}, pagination{Page: 1, PageSize: 30, Total: 1, TotalPages: 1}, 200},
@@ -80,6 +86,10 @@ func TestJobInsightsHandler(t *testing.T) {
 				t.Fatal(err)
 			}
 			var dates []string
+			scope := processor.SoftwareEngineer
+			if strings.HasPrefix(test.query, "?search_key=all") {
+				scope = processor.AllJobs
+			}
 			for _, day := range actual.Days {
 				dates = append(dates, day.PostDate)
 				var payload struct {
@@ -89,11 +99,18 @@ func TestJobInsightsHandler(t *testing.T) {
 				if err := json.Unmarshal(day.Payload, &payload); err != nil {
 					t.Fatal(err)
 				}
-				if day.UpdatedAt == "" || payload.TotalPosts != 1 || payload.SkillCounts["postgresql"] != 1 {
+				wantPosts, wantSkills := 1, 1
+				if scope == processor.AllJobs {
+					wantSkills = 0
+					if day.PostDate == "2026-12-09" {
+						wantPosts = 2
+					}
+				}
+				if day.UpdatedAt == "" || payload.TotalPosts != wantPosts || payload.SkillCounts["postgresql"] != wantSkills {
 					t.Fatalf("unexpected day: %+v", day)
 				}
 			}
-			if actual.Days == nil || actual.SearchKey != processor.SoftwareEngineer ||
+			if actual.Days == nil || actual.SearchKey != scope ||
 				actual.Pagination != test.expected || !slices.Equal(dates, test.dates) {
 				t.Fatalf("unexpected response: %s", response.Body)
 			}

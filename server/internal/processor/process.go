@@ -9,6 +9,7 @@ import (
 )
 
 const SoftwareEngineer = "software-engineer"
+const AllJobs = "all"
 
 var softwareEngineerTitle = regexp.MustCompile(`(?i)\b(?:software engineers?|swe)\b`)
 

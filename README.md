@@ -94,11 +94,12 @@ otherwise. If no feed is available, the endpoint returns HTTP 502.
 
 ```sh
 make migrate-up SQLITE_DSN=jobs.db
-SQLITE_DSN=jobs.db go run ./server/cmd/job-insights -search-key software-engineer
+SQLITE_DSN=jobs.db go run ./server/cmd/job-insights
 ```
 
-The command collects the configured job feeds, updates SQLite, and prints the
-saved rows. Each `job_insights_daily` row has one search key, a UTC posting
+The command collects the configured job feeds, updates both insight scopes in SQLite, and prints the
+saved rows. To refresh only one scope, pass `-search-key all` or `-search-key software-engineer`.
+Each `job_insights_daily` row has one search key, a UTC posting
 date (or `unknown`), and a JSON payload with counts and source excerpts.
 Skills and responsibility themes each count at most once per posting ID. The
 report covers listings observed in the configured feed batches. Previously
@@ -111,7 +112,8 @@ database. Use the same `SQLITE_DSN` for the server and the refresh command.
 curl 'http://localhost:8080/jobs/insights?search_key=software-engineer&posted_from=2026-12-08&posted_to=2026-12-09&page=1&page_size=30'
 ```
 
-- `search_key` is required. The supported key is `software-engineer`.
+- `search_key` is required. `all` returns daily posting counts across the configured feeds.
+  `software-engineer` also includes tracked skills and responsibilities for matching postings.
 - `posted_from` and `posted_to` are optional inclusive UTC dates in
   `YYYY-MM-DD` format. The endpoint returns dated rows for trend charts.
 - `page` starts at 1. `page_size` defaults to 30 and accepts 1–100.

@@ -16,7 +16,7 @@ import (
 )
 
 func main() {
-	searchKey := flag.String("search-key", processor.SoftwareEngineer, "predefined job insights search key")
+	searchKey := flag.String("search-key", "", "job insights scope (all or software-engineer); refresh both when omitted")
 	flag.Parse()
 	if err := run(*searchKey); err != nil {
 		log.Fatal(err)
@@ -50,12 +50,20 @@ func run(searchKey string) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	if updateErr := processor.UpdateDaily(ctx, db, searchKey, snapshot.Jobs); updateErr != nil {
-		return updateErr
+	scopes := []string{searchKey}
+	if searchKey == "" {
+		scopes = []string{processor.AllJobs, processor.SoftwareEngineer}
 	}
-	rows, err := processor.ReadDaily(ctx, db, searchKey)
-	if err != nil {
-		return err
+	rows := make([]processor.DailyRow, 0)
+	for _, scope := range scopes {
+		if updateErr := processor.UpdateDaily(ctx, db, scope, snapshot.Jobs); updateErr != nil {
+			return updateErr
+		}
+		daily, err := processor.ReadDaily(ctx, db, scope)
+		if err != nil {
+			return err
+		}
+		rows = append(rows, daily...)
 	}
 	out := json.NewEncoder(os.Stdout)
 	out.SetIndent("", "  ")

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, Code2 } from "lucide-react"
+import { ArrowRight, ArrowUpRight, BriefcaseBusiness, CalendarDays, ChevronDown, Code2 } from "lucide-react"
 import { Link } from "react-router-dom"
 
 import type { InsightsResult } from "@/api/jobs"
@@ -9,42 +9,78 @@ import { dateLabel, skillLabel, sourceLink, themeLabels, trendDates } from "@/li
 
 const periods = [7, 14, 30] as const
 type Period = (typeof periods)[number]
+type Scope = "all" | "software-engineer"
 
 export function HomePage() {
+  const [scope, setScope] = useState<Scope>("all")
+  const [period, setPeriod] = useState<Period>(7)
   const { data, error, loading, retry } = useApiQuery<InsightsResult>(
-    "/jobs/insights?search_key=software-engineer&page_size=30",
+    "/jobs/insights?search_key=" + scope + "&page_size=30",
   )
   const latest = data?.days[0]?.post_date
+  const dates = latest ? trendDates(latest, period) : []
+  const first = dates[0]
+  const dateRange = first && latest && (
+    dateLabel(first, first.slice(0, 4) !== latest.slice(0, 4) ? { month: "short", day: "numeric", year: "numeric" } : undefined)
+    + " – " + dateLabel(latest, { month: "short", day: "numeric", year: "numeric" })
+  )
+  const showDetails = scope === "software-engineer"
+  const ScopeIcon = showDetails ? Code2 : BriefcaseBusiness
 
   return (
     <div className="insights-page">
       <section className="insights-masthead" aria-labelledby="insights-title">
         <div className="masthead-copy">
           <h1 id="insights-title">Market insights</h1>
-          <p>See which skills and responsibilities employers ask for in software engineering.</p>
+          <p>Track posting activity across our job sources and explore what employers ask for in software engineering.</p>
           <Link className="masthead-link" to="/jobs">Browse jobs <ArrowRight size={16} /></Link>
         </div>
       </section>
+
+      <div className="insights-toolbar">
+        <div className="cohort">
+          <span className="cohort-icon"><ScopeIcon size={17} aria-hidden="true" /></span>
+          <div className="cohort-label">
+            <select aria-label="Job scope" value={scope} onChange={(event) => setScope(event.target.value as Scope)}>
+              <option value="all">All jobs</option>
+              <option value="software-engineer">Software Engineer</option>
+            </select>
+            {dateRange && <span><CalendarDays size={13} aria-hidden="true" />{dateRange}</span>}
+          </div>
+        </div>
+        <div className="period-switch" role="group" aria-label="Date range">
+          {periods.map((value) => (
+            <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)}>
+              {value} days
+            </button>
+          ))}
+        </div>
+      </div>
 
       {loading && <RequestStatus title="Loading market insights…" />}
       {error && <RequestStatus title="Could not load market insights" error={error} retry={retry} />}
       {data && !latest && (
         <section className="insights-panel job-empty">
           <h2>No daily insights yet</h2>
-          <p>Software engineering trends will appear after the first insights refresh.</p>
+          <p>Posting activity will appear once dated listings are available for this view.</p>
         </section>
       )}
-      {data && latest && <InsightsDashboard key={latest} latest={latest} rows={data.days} />}
+      {data && latest && <InsightsDashboard key={scope + latest} latest={latest} dates={dates} period={period} rows={data.days} showDetails={showDetails} />}
     </div>
   )
 }
 
-function InsightsDashboard({ latest, rows }: { latest: string; rows: InsightsResult["days"] }) {
-  const [period, setPeriod] = useState<Period>(7)
-  const [selectedDate, setSelectedDate] = useState(latest)
+function InsightsDashboard({ latest, dates, period, rows, showDetails }: {
+  latest: string
+  dates: string[]
+  period: Period
+  rows: InsightsResult["days"]
+  showDetails: boolean
+}) {
+  const [focusedDate, setFocusedDate] = useState(latest)
+  const selectedDate = dates.includes(focusedDate) ? focusedDate : latest
   const chartViewport = useRef<HTMLDivElement>(null)
   const activeBar = useRef<HTMLButtonElement>(null)
-  const dates = trendDates(latest, period)
   const byDate = new Map(rows.map((row) => [row.post_date, row.payload]))
   const days = dates.flatMap((date) => {
     const day = byDate.get(date)
@@ -52,8 +88,6 @@ function InsightsDashboard({ latest, rows }: { latest: string; rows: InsightsRes
   })
   const selected = byDate.get(selectedDate)
   const maxPosts = Math.max(15, Math.ceil(Math.max(...days.map((day) => day.total_posts)) / 15) * 15)
-  const dateRange = dateLabel(dates[0], dates[0].slice(0, 4) !== latest.slice(0, 4) ? { month: "short", day: "numeric", year: "numeric" } : undefined)
-    + " – " + dateLabel(latest, { month: "short", day: "numeric", year: "numeric" })
   const postings = days.reduce((sum, day) => sum + day.total_posts, 0)
   const responsibilityMatches = days.reduce((sum, day) => sum + day.posts_matching_tracked_themes, 0)
   const skillTotals = new Map<string, number>()
@@ -82,46 +116,28 @@ function InsightsDashboard({ latest, rows }: { latest: string; rows: InsightsRes
     }
   }, [period, selectedDate])
 
-  function changePeriod(next: Period) {
-    setPeriod(next)
-    if (!trendDates(latest, next).includes(selectedDate)) setSelectedDate(latest)
-  }
-
   return (
     <>
-      <div className="insights-toolbar">
-        <div className="cohort">
-          <span className="cohort-icon"><Code2 size={17} aria-hidden="true" /></span>
-          <div className="cohort-label">
-            <strong>Software engineer</strong>
-            <span><CalendarDays size={13} aria-hidden="true" />{dateRange}</span>
-          </div>
-        </div>
-        <div className="period-switch" role="group" aria-label="Date range">
-          {periods.map((value) => (
-            <button key={value} type="button" aria-pressed={period === value} onClick={() => changePeriod(value)}>
-              {value} days
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <dl className="snapshot-metrics">
+      <dl className={showDetails ? "snapshot-metrics" : "snapshot-metrics snapshot-metrics-activity"}>
         <div>
-          <dt>Postings analyzed</dt>
+          <dt>{showDetails ? "Postings analyzed" : "Postings in this period"}</dt>
           <dd>{postings}</dd>
         </div>
-        <div>
-          <dt>Skills mentioned</dt>
-          <dd>{skillsSeen}</dd>
-        </div>
-        <div>
-          <dt>Posts with matched duties</dt>
-          <dd>{responsibilityMatches}</dd>
-        </div>
+        {showDetails && (
+          <>
+            <div>
+              <dt>Skills mentioned</dt>
+              <dd>{skillsSeen}</dd>
+            </div>
+            <div>
+              <dt>Posts with matched duties</dt>
+              <dd>{responsibilityMatches}</dd>
+            </div>
+          </>
+        )}
       </dl>
 
-      <div className="insights-grid">
+      <div className={showDetails ? "insights-grid" : "insights-grid insights-grid-activity"}>
         <section className="insights-panel activity-panel" aria-labelledby="activity-title">
           <div className="panel-heading">
             <div>
@@ -145,7 +161,7 @@ function InsightsDashboard({ latest, rows }: { latest: string; rows: InsightsRes
                     return (
                       <button
                         key={date} className="chart-day" type="button" title={label} aria-label={label}
-                        aria-pressed={selectedBar} onClick={() => setSelectedDate(date)} ref={selectedBar ? activeBar : null}
+                        aria-pressed={selectedBar} onClick={() => setFocusedDate(date)} ref={selectedBar ? activeBar : null}
                       >
                         <span className="chart-bar" style={{ height: count === undefined ? 2 : Math.max(3, count / maxPosts * 100) + "%" }}>
                           {selectedBar && count !== undefined && <span className="bar-value">{count}</span>}
@@ -165,12 +181,12 @@ function InsightsDashboard({ latest, rows }: { latest: string; rows: InsightsRes
             </div>
           </div>
           <p className="chart-caption">
-            Select a date to inspect its responsibilities.
+            {showDetails ? "Select a date to inspect its responsibilities." : "Select a date to see its posting count."}
             <span className="chart-scroll-hint" data-period={period}> Scroll to see more dates.</span>
           </p>
         </section>
 
-        <section className="insights-panel skills-panel" aria-labelledby="skills-title">
+        {showDetails && <section className="insights-panel skills-panel" aria-labelledby="skills-title">
           <div className="panel-heading">
             <div>
               <h2 id="skills-title">Top skills</h2>
@@ -187,10 +203,10 @@ function InsightsDashboard({ latest, rows }: { latest: string; rows: InsightsRes
               ))}
             </ul>
           ) : <p className="panel-empty">No skill counts saved for this period.</p>}
-        </section>
+        </section>}
       </div>
 
-      <section className="insights-panel responsibilities-panel" aria-labelledby="responsibilities-title">
+      {showDetails && <section className="insights-panel responsibilities-panel" aria-labelledby="responsibilities-title">
         <div className="panel-heading">
           <div>
             <h2 id="responsibilities-title">Common responsibilities</h2>
@@ -219,7 +235,7 @@ function InsightsDashboard({ latest, rows }: { latest: string; rows: InsightsRes
             ))}
           </div>
         ) : <p className="panel-empty">No responsibility examples saved for this date.</p>}
-      </section>
+      </section>}
     </>
   )
 }

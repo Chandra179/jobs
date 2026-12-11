@@ -28,7 +28,7 @@ func (d *dependencies) HandleInsights(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "search_key is required. Use YYYY-MM-DD for dates, a positive page, and page_size from 1 to 100."})
 		return
 	}
-	if request.SearchKey != processor.SoftwareEngineer {
+	if request.SearchKey != processor.SoftwareEngineer && request.SearchKey != processor.AllJobs {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "unknown job insights search key"})
 		return
 	}

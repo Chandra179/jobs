@@ -48,7 +48,7 @@ type observation struct {
 // UpdateDaily records new observations and rebuilds daily rollups in one
 // transaction. It retains previously observed listings when feeds roll over.
 func UpdateDaily(ctx context.Context, db *sql.DB, searchKey string, jobs []aggregator.Job) error {
-	if searchKey != SoftwareEngineer {
+	if searchKey != SoftwareEngineer && searchKey != AllJobs {
 		return fmt.Errorf("unknown job insights search key %q", searchKey)
 	}
 	type postingRow struct {
@@ -57,10 +57,14 @@ func UpdateDaily(ctx context.Context, db *sql.DB, searchKey string, jobs []aggre
 	var postings []postingRow
 	seen := make(map[string]struct{})
 	for _, job := range jobs {
-		// Some feeds append " @ Company" to the role title.
-		title, _, _ := strings.Cut(job.Title, " @ ")
-		if !softwareEngineerTitle.MatchString(title) {
-			continue
+		var signals PostingSignals
+		if searchKey == SoftwareEngineer {
+			// Some feeds append " @ Company" to the role title.
+			title, _, _ := strings.Cut(job.Title, " @ ")
+			if !softwareEngineerTitle.MatchString(title) {
+				continue
+			}
+			signals = Process(job)
 		}
 		if job.ID == "" {
 			return fmt.Errorf("cannot store job insights for a posting without an ID")
@@ -73,7 +77,7 @@ func UpdateDaily(ctx context.Context, db *sql.DB, searchKey string, jobs []aggre
 		if job.PublishedAt != nil {
 			date = job.PublishedAt.UTC().Format(time.DateOnly)
 		}
-		payload, err := json.Marshal(observation{SourceURL: job.URL, PostingSignals: Process(job)})
+		payload, err := json.Marshal(observation{SourceURL: job.URL, PostingSignals: signals})
 		if err != nil {
 			return fmt.Errorf("encode posting %q: %w", job.ID, err)
 		}

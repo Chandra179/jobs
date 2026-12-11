@@ -143,11 +143,14 @@ export async function search(db: Database, params: URLSearchParams, now = Date.n
 export async function insights(db: Database, params: URLSearchParams) {
   const search_key = text(params, "search_key", 64)
   if (!search_key) throw new QueryError("search_key is required")
-  if (search_key !== "software-engineer") throw new QueryError("unknown job insights search key")
+  if (search_key !== "software-engineer" && search_key !== "all") throw new QueryError("unknown job insights search key")
   const { from, to } = dateBounds(params)
   const { page, pageSize, offset } = pageBounds(params, 30)
-  const values = [search_key]
-  let filters = " FROM job_insights_daily WHERE search_key = ? AND post_date <> 'unknown'"
+  const allJobs = search_key === "all"
+  const values: string[] = allJobs ? [] : [search_key]
+  // Count stored listings by publication date, including listings that have left the active feed.
+  let filters = allJobs ? " FROM jobs JOIN feed_state USING (source) WHERE post_date IS NOT NULL"
+    : " FROM job_insights_daily WHERE search_key = ? AND post_date <> 'unknown'"
   if (from) {
     filters += " AND post_date >= ?"
     values.push(from)
@@ -156,9 +159,14 @@ export async function insights(db: Database, params: URLSearchParams) {
     filters += " AND post_date <= ?"
     values.push(to)
   }
+  const countSql = allJobs ? "SELECT count(DISTINCT post_date) AS total" : "SELECT count(*) AS total"
+  const rowsSql = allJobs ? `SELECT post_date,
+    strftime('%Y-%m-%dT%H:%M:%fZ', max(last_success) / 1000.0, 'unixepoch') AS updated_at,
+    json_object('total_posts', count(*), 'skill_counts', json('{}'), 'responsibilities', json('{}'),
+      'posts_matching_tracked_themes', 0) AS payload` : "SELECT post_date, updated_at, payload"
   const [count, items] = await db.batch<{ total: number; post_date: string; updated_at: string; payload: string }>([
-    db.prepare("SELECT count(*) AS total" + filters).bind(...values),
-    db.prepare("SELECT post_date, updated_at, payload" + filters + " ORDER BY post_date DESC LIMIT ? OFFSET ?")
+    db.prepare(countSql + filters).bind(...values),
+    db.prepare(rowsSql + filters + (allJobs ? " GROUP BY post_date" : "") + " ORDER BY post_date DESC LIMIT ? OFFSET ?")
       .bind(...values, pageSize, offset),
   ])
   return Response.json({
