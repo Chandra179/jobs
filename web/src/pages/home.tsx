@@ -14,8 +14,7 @@ export function HomePage() {
   const { searchInsights, period, setPeriod } = useOutletContext<Workspace>()
   const { recent, results, loadSearchInsights } = searchInsights
   const { state } = useLocation()
-  const [view, setView] = useState(() => typeof state?.insightSearchId === "string" ? state.insightSearchId : "all")
-  const selectedSearch = recent.find((item) => item.id === view)
+  const [selectedSearch, setSelectedSearch] = useState(() => recent.find((item) => item.id === state?.insightSearchId))
   const end = new Date().toISOString().slice(0, 10)
   const all = useApiQuery<InsightsResult>(selectedSearch ? null : "/jobs/insights?" + insightsParams("all", end))
   const cached = selectedSearch ? results[selectedSearch.id] : undefined
@@ -46,7 +45,8 @@ export function HomePage() {
       </section>
 
       <div className="insights-toolbar">
-        <InsightsViewPicker recent={recent} selected={selectedSearch} onChange={setView} />
+        <InsightsViewPicker recent={recent} selected={selectedSearch} onChange={setSelectedSearch}
+          onRemove={searchInsights.removeSearch} onClear={searchInsights.clearHistory} />
         <div className="period-switch" role="group" aria-label="Date range">
           {insightPeriods.map((value) => (
             <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)}>

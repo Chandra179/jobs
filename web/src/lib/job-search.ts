@@ -22,7 +22,7 @@ export const filterNames = [...searchFilterNames, "candidate_experience_months"]
 export const insightPeriods = [7, 14, 30] as const
 export type InsightPeriod = typeof insightPeriods[number]
 
-export type RecentSearch = { id: string; query: string; title: string; filters: string }
+export type RecentSearch = { id: string; query: string; title: string; filters: string; searchedAt?: number }
 
 export function searchFilters(params: URLSearchParams) {
   const search = new URLSearchParams()
