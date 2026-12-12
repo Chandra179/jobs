@@ -11,7 +11,7 @@ import (
 )
 
 func (d *dependencies) search(ctx context.Context, request searchRequest) (searchResult, error) {
-	snapshot, err := d.aggregator.Collect(ctx, strings.TrimSpace(request.Source))
+	snapshot, err := d.aggregator.Collect(ctx, request.Source...)
 	result := searchResult{
 		Jobs:    []aggregator.Job{},
 		Sources: snapshot.Sources,

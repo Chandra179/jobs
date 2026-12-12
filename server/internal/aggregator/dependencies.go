@@ -85,6 +85,18 @@ func NewDependencies(config *DependenciesConfig) (*dependencies, error) {
 	return deps, nil
 }
 
+func (d *dependencies) Platforms() []Platform {
+	seen := make(map[string]bool)
+	platforms := make([]Platform, 0, len(d.feeds))
+	for _, feed := range d.feeds {
+		if !seen[feed.source.ID] {
+			seen[feed.source.ID] = true
+			platforms = append(platforms, Platform{ID: feed.source.ID, Name: feed.source.Name})
+		}
+	}
+	return platforms
+}
+
 func firstBatch(source string) url.Values {
 	switch source {
 	case "jobicy":

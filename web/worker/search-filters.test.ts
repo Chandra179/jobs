@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import { test } from "node:test"
 
+import { listPlatforms } from "./feeds.ts"
 import { insights, QueryError, search } from "./routes.ts"
 import { indexTerms } from "./terms.ts"
 import type { Database, SQLValue, Statement } from "./types.ts"
@@ -16,6 +17,33 @@ function adapter(sqlite: DatabaseSync): Database {
   })
   return { prepare: query, batch: <T>(statements: Statement[]) => Promise.all(statements.map((statement) => statement.all<T>())) }
 }
+
+test("platform selection filters jobs and insights and leaves the catalog available", async () => {
+  const sqlite = new DatabaseSync(":memory:")
+  try {
+    for (const migration of ["0001_jobs.sql", "0002_add_job_sources.sql"]) {
+      sqlite.exec(readFileSync(new URL("../../cloudflare/migrations/" + migration, import.meta.url), "utf8"))
+    }
+    const now = Date.parse("2026-12-11T12:00:00Z")
+    sqlite.prepare("UPDATE feed_state SET last_success = ?").run(now)
+    const insert = sqlite.prepare(`INSERT INTO jobs (id, source, input_hash, doc, post_date, title_terms, metadata_terms, description_terms)
+      VALUES (?, ?, '', ?, '2026-12-11', '', '', '')`)
+    for (const source of ["greenhouse", "jobicy", "himalayas"]) insert.run(source, source, JSON.stringify({ id: source }))
+    const db = adapter(sqlite)
+    const selection = "source=jobicy&source=himalayas&source=jobicy"
+    const jobs = await (await search(db, new URLSearchParams(selection + "&page_size=1&page=2"), now)).json()
+    assert.equal(jobs.pagination.total, 2)
+    assert.deepEqual(jobs.jobs.map(({ id }: { id: string }) => id), ["jobicy"])
+    assert.deepEqual(jobs.sources.map(({ source }: { source: string }) => source), ["himalayas", "jobicy"])
+    const recent = await (await insights(db, new URLSearchParams("search_key=search&" + selection), now)).json()
+    assert.equal(recent.days[0].payload.total_posts, 2)
+    await assert.rejects(search(db, new URLSearchParams(selection + "&source=disabled"), now), QueryError)
+    const { platforms } = await listPlatforms().json()
+    assert(platforms.some(({ id }: { id: string }) => id === "greenhouse"))
+  } finally {
+    sqlite.close()
+  }
+})
 
 test("filters jobs by posting experience and location before pagination", async () => {
   const sqlite = new DatabaseSync(":memory:")

@@ -92,6 +92,7 @@ func runHTTPServer() error {
 		Readiness:        readinessHandler(db, badgerDB),
 		Example:          exampleDeps.HandleExample,
 		JobSearch:        jobDeps.HandleSearch,
+		JobSources:       jobDeps.HandleSources,
 		JobInsights:      jobDeps.HandleInsights,
 	}).New()
 

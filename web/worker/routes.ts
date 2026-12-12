@@ -87,7 +87,9 @@ function matchSearch(params: URLSearchParams, now: number) {
   const { query, candidate, required } = experienceFilters(params)
   const company = text(params, "company", 100).trim().toLowerCase()
   const title = searchTokens(text(params, "role", 100)).map(indexToken)
-  const source = text(params, "source", 50).trim()
+  const sourceParams = params.getAll("source")
+  if (sourceParams.length > 50 || sourceParams.some((value) => value.length > 50)) throw new QueryError("invalid source")
+  const sources = [...new Set(sourceParams.map((value) => value.trim()).filter(Boolean))]
   const workplace = params.get("workplace_type") ?? ""
   const locationKey = params.get("location") ?? ""
   const location = Object.hasOwn(locations, locationKey) ? locations[locationKey as keyof typeof locations] : undefined
@@ -95,7 +97,9 @@ function matchSearch(params: URLSearchParams, now: number) {
   const jobMinimum = Object.hasOwn(jobExperienceMinimums, jobExperience)
     ? jobExperienceMinimums[jobExperience as keyof typeof jobExperienceMinimums] : undefined
   const sort = params.get("sort") ?? ""
-  if (source && !feeds.some((feed) => feed.source === source)) throw new QueryError("job source is not enabled: " + source)
+  if (sources.some((source) => !feeds.some((feed) => feed.source === source))) {
+    throw new QueryError("job source is not enabled")
+  }
   if (workplace && !["remote", "hybrid", "onsite"].includes(workplace)) throw new QueryError("invalid workplace_type")
   if (locationKey && !location) throw new QueryError("invalid location")
   if (jobExperience && jobExperience !== "internship" && jobExperience !== "none" && jobMinimum === undefined) throw new QueryError("invalid job_experience")
@@ -111,7 +115,7 @@ function matchSearch(params: URLSearchParams, now: number) {
     conditions.push(sql)
     values.push(value)
   }
-  if (source) where("j.source = ?", source)
+  if (sources.length) where("j.source IN (SELECT value FROM json_each(?))", JSON.stringify(sources))
   if (workplace) where("j.workplace = ?", workplace)
   if (location) {
     const jobLocation = "coalesce(json_extract(j.doc, '$.location'), '')"
@@ -145,13 +149,13 @@ function matchSearch(params: URLSearchParams, now: number) {
     FROM jobs j JOIN feed_state f ON f.source = j.source
     ${fullText ? "JOIN job_search ON job_search.rowid = j.rowid" : ""}
     WHERE ${conditions.join(" AND ")}`
-  return { matched, values, terms, useRank, source, candidate, required }
+  return { matched, values, terms, useRank, sources, candidate, required }
 }
 
 type FeedState = { source: string; last_success: number; failed: number }
 
-function sourceStatuses(states: FeedState[], source: string, now: number) {
-  return feeds.filter((feed) => !source || feed.source === source).map((feed) => {
+function sourceStatuses(states: FeedState[], selected: string[], now: number) {
+  return feeds.filter((feed) => !selected.length || selected.includes(feed.source)).map((feed) => {
     const state = states.find((state) => state.source === feed.source)
     const status = !state?.last_success ? "unavailable" : !state.failed ? "ready"
       : state.last_success > now - staleAge ? "stale" : "unavailable"
@@ -161,7 +165,7 @@ function sourceStatuses(states: FeedState[], source: string, now: number) {
 
 export async function search(db: Database, params: URLSearchParams, now = Date.now()) {
   const { page, pageSize, offset } = pageBounds(params, 20)
-  const { matched, values, terms, useRank, source, candidate, required } = matchSearch(params, now)
+  const { matched, values, terms, useRank, sources: selected, candidate, required } = matchSearch(params, now)
   // Title phrase, title terms (including repeats), then distinct metadata
   // terms. The same publication/ID tie-breaks apply to both sort modes.
   const rank = useRank ? `
@@ -180,7 +184,7 @@ export async function search(db: Database, params: URLSearchParams, now = Date.n
     db.prepare("SELECT j.doc " + matched + " ORDER BY " + rank + " j.published_ms DESC, j.id LIMIT ? OFFSET ?")
       .bind(...values, ...rankValues, pageSize, offset),
   ])
-  const sources = sourceStatuses(states.results, source, now)
+  const sources = sourceStatuses(states.results, selected, now)
   if (sources.every((item) => item.status === "unavailable")) {
     return Response.json({ error: "job feeds unavailable", sources }, { status: 502 })
   }
@@ -202,12 +206,12 @@ async function recentSearchInsights(db: Database, params: URLSearchParams, now: 
   const searchParams = new URLSearchParams(params)
   searchParams.set("posted_from", from > earliest ? from : earliest)
   searchParams.set("posted_to", end)
-  const { matched, values, source } = matchSearch(searchParams, now)
+  const { matched, values, sources: selected } = matchSearch(searchParams, now)
   const [states, days] = await db.batch<FeedState & { post_date: string; payload: string }>([
     db.prepare("SELECT source, last_success, failed FROM feed_state"),
     db.prepare(searchDaily(matched)).bind(...values),
   ])
-  const sources = sourceStatuses(states.results, source, now)
+  const sources = sourceStatuses(states.results, selected, now)
   if (sources.every((item) => item.status === "unavailable")) {
     return Response.json({ error: "job feeds unavailable", sources }, { status: 502 })
   }

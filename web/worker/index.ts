@@ -1,9 +1,11 @@
 import { refreshFeed } from "./refresh.ts"
 import { insights, QueryError, search } from "./routes.ts"
-import { scheduledFeed } from "./feeds.ts"
+import { listPlatforms, scheduledFeed } from "./feeds.ts"
 import type { Env } from "./types.ts"
 
-const api = new Map([["/api/jobs/insights", insights], ["/api/jobs/search", search]])
+const api = new Map<string, (db: Env["DB"], params: URLSearchParams) => Response | Promise<Response>>([
+  ["/api/jobs/insights", insights], ["/api/jobs/search", search], ["/api/jobs/sources", listPlatforms],
+])
 
 function reply(error: string, status: number, headers: HeadersInit = {}) {
   return Response.json({ error }, { status, headers })

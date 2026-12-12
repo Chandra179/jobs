@@ -35,7 +35,9 @@ curl 'http://localhost:8080/jobs/search?q=software+engineer&candidate_experience
   matches in the company, tags, and other job fields. Publication date breaks
   relevance ties. Keyword searches default to relevance; browsing defaults to
   `sort=newest`.
-- `source` selects one enabled provider. Omit it to search them all.
+- `source` selects an enabled platform. Repeat it to search several, for example
+  `source=himalayas&source=jobicy`. Omit it to search all platforms.
+  `GET /jobs/sources` lists the enabled platform IDs and display names.
 - `role` matches title words and uses the same aliases as `q`, including
   `SWE` for software engineer and `fullstack`, `full-stack`, and `full stack`.
 - `company` matches a case-insensitive substring of the company name.

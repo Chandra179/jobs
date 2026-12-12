@@ -9,6 +9,10 @@ import (
 	"github.com/Chandra179/jobs/server/internal/aggregator"
 )
 
+func (d *dependencies) HandleSources(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"platforms": d.aggregator.Platforms()})
+}
+
 func (d *dependencies) HandleSearch(c *gin.Context) {
 	var request searchRequest
 	if err := c.ShouldBindQuery(&request); err != nil {

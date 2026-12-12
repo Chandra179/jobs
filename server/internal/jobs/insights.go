@@ -3,7 +3,6 @@ package jobs
 import (
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -103,7 +102,7 @@ func (d *dependencies) handleSearchInsights(c *gin.Context) {
 	}
 	request.PostedTo = &end
 	ctx := c.Request.Context()
-	snapshot, err := d.aggregator.Collect(ctx, strings.TrimSpace(request.Source))
+	snapshot, err := d.aggregator.Collect(ctx, request.Source...)
 	switch {
 	case errors.Is(err, aggregator.ErrSourceNotEnabled):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})

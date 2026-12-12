@@ -4,13 +4,15 @@ import {
 } from "lucide-react"
 import { Link, useOutletContext, useSearchParams } from "react-router-dom"
 
-import type { Job, SearchResult } from "@/api/jobs"
+import type { Job, JobPlatform, SearchResult } from "@/api/jobs"
 import { useApiQuery } from "@/api/use-api-query"
 import type { Workspace } from "@/components/app-shell"
+import { PlatformPicker } from "@/components/platform-picker"
 import { RequestStatus } from "@/components/request-status"
 import { jobDescriptionBlocks, type DescriptionList } from "@/lib/job-description"
 import { dateLabel, sourceLink } from "@/lib/job-display"
-import { describeSearch, experienceOptions, filterNames, locations, searchFilterNames, workplaceLabels } from "@/lib/job-search"
+import { describeSearch, experienceOptions, locations, platformSelectionLabel, searchFilterNames, searchFilters, workplaceLabels } from "@/lib/job-search"
+import { platformName } from "../../shared/job-platforms"
 
 const pageSize = 10
 
@@ -73,6 +75,7 @@ function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; togg
       <div className="job-actions">
         {source && <a className="primary-action" href={source} target="_blank" rel="noreferrer">View original posting <ArrowUpRight size={16} /></a>}
         {apply && apply !== source && <a className="secondary-action" href={apply} target="_blank" rel="noreferrer">Apply <ArrowUpRight size={16} /></a>}
+        <span className="job-platform">via {platformName(job.source)}{job.board && " · " + job.board}</span>
       </div>
       <section className="detail-section">
         <h3>Job description</h3>
@@ -91,16 +94,20 @@ function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; togg
           <ul className="job-tags">{[...new Set(job.tags)].map((tag) => <li key={tag}>{tag}</li>)}</ul>
         </section>
       )}
-      <div className="job-source">
-        {job.published_at && <>Posted {dateLabel(job.published_at)} · </>}
-        Source {job.source}{job.board && " · " + job.board}
-      </div>
+      {job.published_at && <p className="job-source">Posted {dateLabel(job.published_at)}</p>}
     </>
   )
 }
 
-function SearchForm({ filters, submit }: { filters: URLSearchParams; submit: (filters: URLSearchParams) => void }) {
+function SearchForm({ filters, submit, catalog }: {
+  filters: URLSearchParams
+  submit: (filters: URLSearchParams) => void
+  catalog: ReturnType<typeof useApiQuery<{ platforms: JobPlatform[] }>>
+}) {
   const candidate = filters.get("candidate_experience_months")
+  const [selected, setSelected] = useState(() => filters.getAll("source"))
+  const [platformsOpen, setPlatformsOpen] = useState(false)
+  const platforms = catalog.data?.platforms.slice().sort((a, b) => a.name.localeCompare(b.name))
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -114,7 +121,9 @@ function SearchForm({ filters, submit }: { filters: URLSearchParams; submit: (fi
       next.delete("job_experience")
       if (candidate !== null) next.set("candidate_experience_months", candidate)
     }
-    submit(next)
+    for (const source of selected) next.append("source", source)
+    setPlatformsOpen(false)
+    submit(searchFilters(next))
   }
 
   return (
@@ -145,6 +154,8 @@ function SearchForm({ filters, submit }: { filters: URLSearchParams; submit: (fi
         </select>
         <ChevronDown size={15} aria-hidden="true" />
       </label>
+      <PlatformPicker platforms={platforms} selected={selected} onChange={setSelected} open={platformsOpen}
+        onOpenChange={setPlatformsOpen} error={catalog.error} retry={catalog.retry} />
       <button type="submit" className="primary-action search-submit">Search</button>
     </form>
   )
@@ -153,11 +164,8 @@ function SearchForm({ filters, submit }: { filters: URLSearchParams; submit: (fi
 export function JobsPage({ savedOnly = false }: { savedOnly?: boolean }) {
   const { saved, searchInsights } = useOutletContext<Workspace>()
   const [params, setParams] = useSearchParams()
-  const filters = new URLSearchParams()
-  for (const name of filterNames) {
-    const value = params.get(name)
-    if (value) filters.set(name, value)
-  }
+  const filters = searchFilters(params)
+  const sources = filters.getAll("source")
   const currentSearch = describeSearch(filters)
   const savedSearch = currentSearch && searchInsights.recent.find((search) => search.id === currentSearch.id)
   const requestedPage = Number(params.get("page"))
@@ -168,6 +176,7 @@ export function JobsPage({ savedOnly = false }: { savedOnly?: boolean }) {
   const { data, error, loading, retry } = useApiQuery<SearchResult>(
     savedOnly ? null : "/jobs/search?" + request,
   )
+  const catalog = useApiQuery<{ platforms: JobPlatform[] }>(savedOnly ? null : "/jobs/sources")
   const results = savedOnly ? saved : data?.jobs
   const pagination = data?.pagination
   const unavailable = data?.sources?.some((source) => source.status === "unavailable")
@@ -180,6 +189,17 @@ export function JobsPage({ savedOnly = false }: { savedOnly?: boolean }) {
     window.scrollTo({ top: 0 })
   }
 
+  function submitSearch(next: URLSearchParams) {
+    setParams(next)
+    searchInsights.rememberSearch(next)
+  }
+
+  function clearPlatforms() {
+    const next = new URLSearchParams(filters)
+    next.delete("source")
+    submitSearch(next)
+  }
+
   return (
     <div className="browse-page">
       <header className="browse-heading">
@@ -188,10 +208,7 @@ export function JobsPage({ savedOnly = false }: { savedOnly?: boolean }) {
       </header>
 
       {!savedOnly && (
-        <SearchForm key={filters.toString()} filters={filters} submit={(next) => {
-          setParams(next)
-          searchInsights.rememberSearch(next)
-        }} />
+        <SearchForm key={filters.toString()} filters={filters} submit={submitSearch} catalog={catalog} />
       )}
       {!savedOnly && savedSearch && (
         <Link className="search-insights-link" to="/" state={{ insightSearchId: savedSearch.id }}>
@@ -206,6 +223,7 @@ export function JobsPage({ savedOnly = false }: { savedOnly?: boolean }) {
           <p className="result-count" aria-live="polite">
             {pagination && total > pagination.page_size && <>{(pagination.page - 1) * pagination.page_size + 1}–{(pagination.page - 1) * pagination.page_size + results.length} of </>}
             {total} {total === 1 ? "job" : "jobs"}
+            {sources.length > 0 && <> · {platformSelectionLabel(sources)}</>}
           </p>
           <JobResults key={savedOnly ? "saved" : request.toString()} results={results} footer={
             pagination && pagination.total_pages > 1 && (
@@ -222,11 +240,13 @@ export function JobsPage({ savedOnly = false }: { savedOnly?: boolean }) {
         <section className="job-empty insights-panel">
           {savedOnly ? <Bookmark size={25} /> : <BriefcaseBusiness size={25} />}
           <h2>{savedOnly ? "No saved jobs yet" : page > 1 ? "This page is empty" : "No matching jobs"}</h2>
-          <p>{savedOnly ? "Save a job while browsing to find it here later." : page > 1 ? "Return to the first page to see the latest results." : "Try a different search term or clear your filters."}</p>
+          <p>{savedOnly ? "Save a job while browsing to find it here later." : page > 1 ? "Return to the first page to see the latest results." : sources.length ? "Try searching across all platforms." : "Try a different search term or clear your filters."}</p>
           {savedOnly ? (
             <Link className="primary-action" to="/jobs">Browse jobs <ArrowRight size={16} /></Link>
           ) : page > 1 ? (
             <button className="primary-action" type="button" onClick={() => changePage(1)}>First page</button>
+          ) : sources.length > 0 ? (
+            <button className="primary-action" type="button" onClick={clearPlatforms}>Search all platforms</button>
           ) : filters.size > 0 && (
             <button className="primary-action" type="button" onClick={() => setParams({})}>Clear filters</button>
           )}
@@ -270,6 +290,7 @@ function JobResults({ results, footer }: { results: Job[]; footer?: ReactNode })
                     <strong>{job.title}</strong>
                     <span>{[job.company || job.source, job.location].filter(Boolean).join(" · ")}</span>
                     {meta && <span className="job-row-meta">{meta}</span>}
+                    <span className="job-platform">via {platformName(job.source)}</span>
                   </span>
                 </button>
                 <button className="quiet-icon row-save" type="button" aria-label={(isSaved ? "Remove saved " : "Save ") + job.title} aria-pressed={isSaved} onClick={() => toggleSaved(job)}>

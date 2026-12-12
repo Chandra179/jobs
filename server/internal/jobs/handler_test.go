@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,9 +103,11 @@ func TestJobSearchExperience(t *testing.T) {
 
 type testAggregator func(context.Context, string) (aggregator.Snapshot, error)
 
-func (stub testAggregator) Collect(ctx context.Context, source string) (aggregator.Snapshot, error) {
-	return stub(ctx, source)
+func (stub testAggregator) Collect(ctx context.Context, sources ...string) (aggregator.Snapshot, error) {
+	return stub(ctx, strings.Join(sources, ","))
 }
+
+func (testAggregator) Platforms() []aggregator.Platform { return nil }
 
 func TestJobSearchHandler(t *testing.T) {
 	published := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
@@ -131,12 +134,14 @@ func TestJobSearchHandler(t *testing.T) {
 	for _, testCase := range []struct {
 		query     string
 		wantID    string
+		sources   string
 		status    int
 		wantPage  int
 		wantTotal int
 		wantNext  bool
 	}{
 		{query: "?q=ENGINEER+GO&source=jobicy&page_size=1", status: http.StatusOK, wantPage: 1, wantID: "1", wantTotal: 3, wantNext: true},
+		{query: "?q=engineer+go&source=jobicy&source=himalayas&page_size=1", status: http.StatusOK, wantPage: 1, wantID: "1", wantTotal: 3, wantNext: true, sources: "jobicy,himalayas"},
 		{query: "?q=engineer+go&page=2&page_size=1", status: http.StatusOK, wantPage: 2, wantID: "2", wantTotal: 3, wantNext: true},
 		{query: "?q=engineer+go&page=3&page_size=1", status: http.StatusOK, wantPage: 3, wantID: "3", wantTotal: 3},
 		{query: "?q=engineer+go&workplace_type=remote&page=2&page_size=1", status: http.StatusOK, wantPage: 2, wantID: "3", wantTotal: 2},
@@ -171,6 +176,9 @@ func TestJobSearchHandler(t *testing.T) {
 			}
 			if testCase.wantID == "" && (result.Jobs == nil || len(result.Jobs) != 0) {
 				t.Fatalf("expected an empty array beyond the last page, got %+v", result.Jobs)
+			}
+			if testCase.sources != "" && (len(result.Sources) != 1 || result.Sources[0].Source != testCase.sources) {
+				t.Fatalf("expected the handler to pass all sources, got %+v", result.Sources)
 			}
 		})
 	}

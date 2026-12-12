@@ -13,11 +13,11 @@ type searchRequest struct {
 	Role          string     `form:"role" binding:"max=100"`
 	Company       string     `form:"company" binding:"max=100"`
 	Query         string     `form:"q" binding:"max=200"`
-	Source        string     `form:"source" binding:"max=50"`
 	Sort          string     `form:"sort" binding:"omitempty,oneof=relevance newest"`
 	WorkplaceType string     `form:"workplace_type" binding:"omitempty,oneof=remote hybrid onsite"`
 	Location      string     `form:"location" binding:"max=32"`
 	JobExperience string     `form:"job_experience" binding:"omitempty,oneof=internship none over-2 over-4 over-6"`
+	Source        []string   `form:"source" binding:"max=50,dive,max=50"`
 	Page          int        `form:"page,default=1" binding:"min=1"`
 	PageSize      int        `form:"page_size,default=20" binding:"min=1,max=100"`
 }

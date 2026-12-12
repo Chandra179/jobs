@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -116,5 +117,31 @@ func TestCollectJooble(t *testing.T) {
 	if job.ID != "jooble:42" || job.Description != "Build Go services" || job.Location != "Jakarta" ||
 		job.URL != "https://id.jooble.org/jdp/42" || job.PublishedAt != nil || job.Salary == nil || job.Salary.Text != "Rp10.000.000" {
 		t.Fatalf("unexpected normalized Jooble job: %+v", job)
+	}
+}
+
+func TestCollectSelectedPlatforms(t *testing.T) {
+	deps, err := NewDependencies(&DependenciesConfig{Sources: "jobicy,himalayas,lever:one,lever:two"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPlatforms := []Platform{{ID: "jobicy", Name: "Jobicy"}, {ID: "himalayas", Name: "Himalayas"}, {ID: "lever", Name: "Lever"}}
+	if got := deps.Platforms(); !slices.Equal(got, wantPlatforms) {
+		t.Fatalf("got platforms %v, want %v", got, wantPlatforms)
+	}
+	var calls atomic.Int32
+	deps.fetch = func(_ context.Context, source string, _ client.Options) ([]byte, error) {
+		calls.Add(1)
+		if source == "lever" {
+			return []byte("[]"), nil
+		}
+		return []byte(`{"jobs":[]}`), nil
+	}
+	if _, err := deps.Collect(t.Context(), "jobicy", "disabled"); !errors.Is(err, ErrSourceNotEnabled) || calls.Load() != 0 {
+		t.Fatalf("expected disabled platform to fail before refresh, got %v (%d calls)", err, calls.Load())
+	}
+	snapshot, err := deps.Collect(t.Context(), "jobicy", "lever", "jobicy")
+	if err != nil || len(snapshot.Sources) != 3 || calls.Load() != 3 {
+		t.Fatalf("expected three feeds across two selected platforms, got %+v (%d calls), %v", snapshot.Sources, calls.Load(), err)
 	}
 }

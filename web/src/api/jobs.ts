@@ -1,4 +1,5 @@
 export type Workplace = "remote" | "hybrid" | "onsite"
+export type JobPlatform = { id: string; name: string }
 
 export type Job = {
   id: string

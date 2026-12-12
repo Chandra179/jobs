@@ -57,6 +57,9 @@ func (d *dependencies) New() *gin.Engine {
 	if d.jobSearch != nil {
 		r.GET("/jobs/search", d.jobSearch)
 	}
+	if d.jobSources != nil {
+		r.GET("/jobs/sources", d.jobSources)
+	}
 	if d.jobInsights != nil {
 		r.GET("/jobs/insights", d.jobInsights)
 	}

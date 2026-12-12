@@ -3,6 +3,7 @@ package aggregator
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,7 +12,21 @@ import (
 	"github.com/Chandra179/jobs/server/client"
 )
 
-func (d *dependencies) Collect(ctx context.Context, source string) (Snapshot, error) {
+func (d *dependencies) Collect(ctx context.Context, sources ...string) (Snapshot, error) {
+	enabled := make(map[string]bool, len(d.feeds))
+	for _, feed := range d.feeds {
+		enabled[feed.source.ID] = true
+	}
+	requested := make(map[string]bool, len(sources))
+	for _, source := range sources {
+		if source = strings.TrimSpace(source); source != "" {
+			if !enabled[source] {
+				return Snapshot{}, ErrSourceNotEnabled
+			}
+			requested[source] = true
+		}
+	}
+
 	type result struct {
 		status SourceStatus
 		jobs   []Job
@@ -21,7 +36,7 @@ func (d *dependencies) Collect(ctx context.Context, source string) (Snapshot, er
 	results := make([]result, len(d.feeds))
 	selected := 0
 	for i, feed := range d.feeds {
-		if source != "" && feed.source.ID != source {
+		if len(requested) > 0 && !requested[feed.source.ID] {
 			continue
 		}
 		selected++

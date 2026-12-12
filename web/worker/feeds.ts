@@ -1,3 +1,5 @@
+import { platformName } from "../shared/job-platforms.ts"
+
 const stripe = "greenhouse"
 const himalayas = "himalayas"
 export const additionalFeeds = [
@@ -35,6 +37,10 @@ export const feeds: readonly Feed[] = [
   { source: himalayas, url: "https://himalayas.app/jobs/api/search" },
   ...additionalFeeds,
 ]
+
+export function listPlatforms() {
+  return Response.json({ platforms: feeds.map(({ source }) => ({ id: source, name: platformName(source) })) })
+}
 
 export const refreshCron = "*/3 * * * *"
 // Keep Stripe on the hour and Himalayas at minute 15. Each of the other
