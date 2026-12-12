@@ -18,6 +18,10 @@ type fields struct {
 // Paths describe vendor fields. Additional semantics, such as candidate
 // eligibility and compensation, are handled explicitly below.
 var jobFields = map[string]fields{
+	"jooble": {
+		collection: "jobs", id: "id", title: "title", company: "company", location: "location",
+		description: "snippet", descriptionHTML: true, url: "link", employment: "type",
+	},
 	"jobicy": {
 		collection: "jobs", id: "id", title: "jobTitle", company: "companyName",
 		location: "jobGeo", employment: "jobType", description: "jobDescription", descriptionHTML: true,
@@ -191,6 +195,8 @@ func normalizeRecord(source, board string, r record, defaults record) (Job, bool
 	}
 
 	switch source {
+	case "jooble":
+		job.Salary = salary(r, "", "", "", "", "salary")
 	case "jobicy":
 		job.WorkplaceType = "remote"
 		job.Salary = salary(r, "salaryMin", "salaryMax", "salaryCurrency", "salaryPeriod", "")

@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,42 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestFetchJooble(t *testing.T) {
+	const key = "test-key"
+	const body = `{"jobs":[]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost || req.URL.RequestURI() != "/api/"+key || req.Header.Get("Content-Type") != "application/json" {
+			t.Error("expected a JSON POST to the keyed endpoint")
+		}
+		var search map[string]string
+		if err := json.NewDecoder(req.Body).Decode(&search); err != nil || search["keywords"] != "software engineer" {
+			t.Errorf("unexpected search payload: %v (%v)", search, err)
+		}
+		switch search["location"] {
+		case "Indonesia":
+			_, _ = io.WriteString(w, body)
+		case "Jakarta":
+			http.Redirect(w, req, "/redirect", http.StatusTemporaryRedirect)
+		default:
+			t.Errorf("unexpected search location or redirect: %q", search["location"])
+		}
+	}))
+	t.Cleanup(server.Close)
+	client := Client{httpClient: server.Client(), JoobleAPIKey: key}
+	source := endpoint{source: Source{ID: "jooble", Format: JSON}, listURL: server.URL + "/api/"}
+	if result, err := client.fetch(t.Context(), source, Options{}); err != nil || string(result) != body {
+		t.Fatalf("got body %q and error %v", result, err)
+	}
+	if _, err := client.fetch(t.Context(), source, Options{Query: url.Values{"location": {"Jakarta"}}}); err == nil || !strings.Contains(err.Error(), "HTTP 307") {
+		t.Fatalf("expected the redirect to be returned as a vendor error, got %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := client.fetch(ctx, source, Options{}); err == nil || strings.Contains(err.Error(), key) {
+		t.Fatalf("expected a transport error with the key omitted, got %v", err)
+	}
+}
 
 func TestRequestURL(t *testing.T) {
 	greenhouse := endpoint{

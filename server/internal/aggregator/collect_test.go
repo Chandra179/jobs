@@ -83,7 +83,7 @@ func TestCollectSharesRefreshAndKeepsLastGoodSnapshot(t *testing.T) {
 }
 
 func TestSourceConfiguration(t *testing.T) {
-	for _, sources := range []string{"greenhouse", "jobicy:demo", "lever:../other", "unknown"} {
+	for _, sources := range []string{"greenhouse", "jobicy:demo", "lever:../other", "unknown", "jooble"} {
 		if _, err := NewDependencies(&DependenciesConfig{Sources: sources}); err == nil {
 			t.Errorf("expected invalid configuration %q to fail", sources)
 		}
@@ -94,5 +94,27 @@ func TestSourceConfiguration(t *testing.T) {
 	}
 	if _, err := deps.Collect(t.Context(), "himalayas"); !errors.Is(err, ErrSourceNotEnabled) {
 		t.Fatalf("expected source-not-enabled error, got %v", err)
+	}
+}
+
+func TestCollectJooble(t *testing.T) {
+	deps, err := NewDependencies(&DependenciesConfig{Client: client.Client{JoobleAPIKey: "test-key"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.fetch = func(_ context.Context, source string, _ client.Options) ([]byte, error) {
+		if source != "jooble" {
+			return nil, errors.New("unexpected source")
+		}
+		return []byte(`{"jobs":[{"id":42,"title":"Software Engineer","company":"Example","location":"Jakarta","snippet":"Build <b>Go</b> services","type":"Full-time","link":"https://id.jooble.org/jdp/42","salary":"Rp10.000.000","updated":"2026-12-10T10:00:00Z"}]}`), nil
+	}
+	snapshot, err := deps.Collect(t.Context(), "jooble")
+	if err != nil || len(snapshot.Jobs) != 1 {
+		t.Fatalf("expected a Jooble job, got %+v and %v", snapshot, err)
+	}
+	job := snapshot.Jobs[0]
+	if job.ID != "jooble:42" || job.Description != "Build Go services" || job.Location != "Jakarta" ||
+		job.URL != "https://id.jooble.org/jdp/42" || job.PublishedAt != nil || job.Salary == nil || job.Salary.Text != "Rp10.000.000" {
+		t.Fatalf("unexpected normalized Jooble job: %+v", job)
 	}
 }

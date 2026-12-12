@@ -15,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/Chandra179/jobs/server/client"
 	"github.com/Chandra179/jobs/server/config"
 	"github.com/Chandra179/jobs/server/internal/aggregator"
 	"github.com/Chandra179/jobs/server/internal/example"
@@ -59,6 +60,7 @@ func runHTTPServer() error {
 
 	aggregatorDeps, err := aggregator.NewDependencies(&aggregator.DependenciesConfig{
 		Logger:  log,
+		Client:  client.Client{JoobleAPIKey: os.Getenv("JOOBLE_API_KEY")},
 		Sources: os.Getenv("JOB_SOURCES"),
 	})
 	if err != nil {

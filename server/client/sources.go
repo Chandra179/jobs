@@ -9,7 +9,7 @@ const (
 	Atom Format = "atom"
 )
 
-// Source describes a public job feed or an employer's public job board.
+// Source describes a job feed or an employer's public job board.
 type Source struct {
 	ID             string
 	Name           string
@@ -108,6 +108,10 @@ var endpoints = []endpoint{
 	{
 		source:  Source{ID: "taiwan-frontend-jobs", Name: "Taiwan Front-End Community", Format: JSON},
 		listURL: "https://api.github.com/repos/f2etw/jobs/issues?state=open&per_page=30",
+	},
+	{
+		source:  Source{ID: "jooble", Name: "Jooble Indonesia", Format: JSON},
+		listURL: "https://id.jooble.org/api/",
 	},
 }
 

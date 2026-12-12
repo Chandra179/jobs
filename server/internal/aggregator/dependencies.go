@@ -48,8 +48,12 @@ type feed struct {
 
 func NewDependencies(config *DependenciesConfig) (*dependencies, error) {
 	sources := config.Sources
+	hasJoobleKey := strings.TrimSpace(config.Client.JoobleAPIKey) != ""
 	if strings.TrimSpace(sources) == "" {
 		sources = defaultSources
+		if hasJoobleKey {
+			sources += ",jooble"
+		}
 	}
 	available := make(map[string]client.Source)
 	for _, source := range client.Sources() {
@@ -64,6 +68,9 @@ func NewDependencies(config *DependenciesConfig) (*dependencies, error) {
 		source, ok := available[id]
 		if !ok {
 			return nil, fmt.Errorf("unknown job source %q", id)
+		}
+		if id == "jooble" && !hasJoobleKey {
+			return nil, fmt.Errorf("JOOBLE_API_KEY is required when jooble is enabled")
 		}
 		if source.RequiresBoard != hasBoard || (hasBoard && !boardID.MatchString(board)) {
 			return nil, fmt.Errorf("invalid board for job source %q", id)

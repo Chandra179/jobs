@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"net/url"
+	"os"
 	"strconv"
 	"testing"
 )
@@ -38,11 +39,15 @@ func TestLiveSources(t *testing.T) {
 		"working-nomads":       {field: "description"},
 		"awesome-jobs-vietnam": {query: "per_page=5", field: "body"},
 		"taiwan-frontend-jobs": {query: "per_page=5", field: "body"},
+		"jooble":               {collection: "jobs", field: "snippet"},
 	}
 
-	var client Client
+	client := Client{JoobleAPIKey: os.Getenv("JOOBLE_API_KEY")}
 	for _, source := range Sources() {
 		t.Run(source.ID, func(t *testing.T) {
+			if source.ID == "jooble" && client.JoobleAPIKey == "" {
+				t.Skip("JOOBLE_API_KEY is required for the Jooble live check")
+			}
 			testCase, ok := tests[source.ID]
 			if !ok {
 				t.Fatal("missing live test parameters")

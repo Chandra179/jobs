@@ -66,8 +66,8 @@ curl 'http://localhost:8080/jobs/search?q=software+engineer&candidate_experience
   posting available upstream. Hacker News and SmartRecruiters fetch detail
   for up to 10 postings per refresh.
 
-All 20 sources in the [client catalog](server/client/README.md) are enabled by
-default. Employer-specific sources use these public boards:
+The 20 public sources in the [client catalog](server/client/README.md) are enabled
+by default. Employer-specific sources use these public boards:
 
 | Source | Default board |
 | --- | --- |
@@ -84,6 +84,11 @@ Set `JOB_SOURCES` to a comma-separated list to replace the defaults. Use
 one employer board. Check the [research on use and attribution](docs/job-platform-research.md)
 before displaying source data. Keep the source and source listing URL with
 each result. Use the supplied application link where available.
+
+Set `JOOBLE_API_KEY` in the Go server's runtime environment to enable Jooble
+Indonesia with the default sources. If `JOB_SOURCES` is set, include `jooble`
+in that list. The app fetches one page of Indonesian software engineering jobs
+per refresh. The daily insights command reads the same environment variables.
 
 Each feed is refreshed on demand at most hourly, or every six hours for Remotive.
 If one feed fails, the endpoint can still return jobs from the other feeds. Its

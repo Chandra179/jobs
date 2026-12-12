@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Chandra179/jobs/server/client"
 	"github.com/Chandra179/jobs/server/internal/aggregator"
 	"github.com/Chandra179/jobs/server/internal/processor"
 	"github.com/Chandra179/jobs/server/store"
@@ -25,6 +26,7 @@ func main() {
 
 func run(searchKey string) error {
 	feeds, err := aggregator.NewDependencies(&aggregator.DependenciesConfig{
+		Client:  client.Client{JoobleAPIKey: os.Getenv("JOOBLE_API_KEY")},
 		Sources: os.Getenv("JOB_SOURCES"),
 	})
 	if err != nil {

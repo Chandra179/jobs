@@ -22,7 +22,7 @@ func run() error {
 	sourceID := flag.String("source", "", "source ID, or omit to list sources")
 	board := flag.String("board", "", "public employer board identifier")
 	job := flag.String("job", "", "posting ID for a supported detail endpoint")
-	queryString := flag.String("query", "", "additional URL query parameters, such as count=1")
+	queryString := flag.String("query", "", "source parameters, such as count=1 or keywords=developer&location=Jakarta")
 	flag.Parse()
 
 	if *sourceID == "" {
@@ -38,7 +38,7 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	var jobs client.Client
+	jobs := client.Client{JoobleAPIKey: os.Getenv("JOOBLE_API_KEY")}
 	body, err := jobs.Fetch(ctx, *sourceID, client.Options{
 		Board: *board,
 		JobID: *job,

@@ -1,6 +1,6 @@
-# Public job source clients
+# Job source clients
 
-The Go package holds the 20 no-key sources identified in the [platform research](../../docs/job-platform-research.md). The client sends a GET request without adding an API key, access token, or cookie. It returns the raw JSON, RSS, or Atom response for one request. Vendor-specific pagination and fields remain available in the original response.
+The Go client reads the 20 public sources identified in the [platform research](../../docs/job-platform-research.md) using credential-free GET requests. Jooble Indonesia uses a JSON POST with an API key. The client returns the raw JSON, RSS, or Atom response for one request.
 
 ## Try a source
 
@@ -12,6 +12,8 @@ go run ./server/client/cmd/fetch -source himalayas -query country=ID
 go run ./server/client/cmd/fetch -source tokyodev
 go run ./server/client/cmd/fetch -source smartrecruiters -board BoschGroup -query limit=1
 ```
+
+With `JOOBLE_API_KEY` in your shell environment, run `go run ./server/client/cmd/fetch -source jooble`. The default search is `software engineer` in `Indonesia`. Use `-query 'keywords=developer&location=Jakarta'` to try a different search.
 
 For employer boards, pass the vendor's public employer identifier. These examples are the boards used for the live check.
 

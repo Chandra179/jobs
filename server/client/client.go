@@ -1,7 +1,8 @@
-// Package client fetches public job postings and feeds from supported vendors.
+// Package client fetches job postings and feeds from supported vendors.
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -21,9 +22,10 @@ var identifier = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
-// Client reads vendor responses. Its zero value is ready to use.
+// Client reads vendor responses. Its zero value supports credential-free sources.
 type Client struct {
-	httpClient *http.Client
+	httpClient   *http.Client
+	JoobleAPIKey string
 }
 
 // Options select an employer board, a posting detail, or vendor query parameters.
@@ -79,7 +81,7 @@ func (endpoint endpoint) requestURL(options Options) (string, error) {
 	return target.String(), nil
 }
 
-func (client Client) fetch(ctx context.Context, endpoint endpoint, options Options) ([]byte, error) {
+func (endpoint endpoint) getRequest(ctx context.Context, options Options) (*http.Request, error) {
 	target, err := endpoint.requestURL(options)
 	if err != nil {
 		return nil, err
@@ -88,6 +90,59 @@ func (client Client) fetch(ctx context.Context, endpoint endpoint, options Optio
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
+	return req, nil
+}
+
+func (client Client) joobleRequest(ctx context.Context, endpoint endpoint, options Options) (*http.Request, error) {
+	key := strings.TrimSpace(client.JoobleAPIKey)
+	if key == "" {
+		return nil, fmt.Errorf("JOOBLE_API_KEY is required")
+	}
+	if options.Board != "" || options.JobID != "" {
+		return nil, fmt.Errorf("Jooble only supports searching for listings")
+	}
+	query := struct {
+		Keywords string `json:"keywords"`
+		Location string `json:"location"`
+	}{Keywords: "software engineer", Location: "Indonesia"}
+	if keywords := strings.TrimSpace(options.Query.Get("keywords")); keywords != "" {
+		query.Keywords = keywords
+	}
+	if location := strings.TrimSpace(options.Query.Get("location")); location != "" {
+		query.Location = location
+	}
+	var body bytes.Buffer
+	if err := json.NewEncoder(&body).Encode(query); err != nil {
+		return nil, fmt.Errorf("encode Jooble search: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.listURL+url.PathEscape(key), &body)
+	if err != nil {
+		return nil, fmt.Errorf("create Jooble request")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return req, nil
+}
+
+func (client Client) fetch(ctx context.Context, endpoint endpoint, options Options) ([]byte, error) {
+	httpClient := client.httpClient
+	if httpClient == nil {
+		httpClient = defaultHTTPClient
+	}
+	var req *http.Request
+	var err error
+	isJooble := endpoint.source.ID == "jooble"
+	if isJooble {
+		req, err = client.joobleRequest(ctx, endpoint, options)
+		// Jooble puts the key in the path. Never forward it on a redirect.
+		noRedirect := *httpClient
+		noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		httpClient = &noRedirect
+	} else {
+		req, err = endpoint.getRequest(ctx, options)
+	}
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("User-Agent", "Jobs-Job-Client/1.0")
 	if endpoint.source.Format == JSON {
 		req.Header.Set("Accept", "application/json")
@@ -95,12 +150,12 @@ func (client Client) fetch(ctx context.Context, endpoint endpoint, options Optio
 		req.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml")
 	}
 
-	httpClient := client.httpClient
-	if httpClient == nil {
-		httpClient = defaultHTTPClient
-	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		if isJooble {
+			// http.Client errors can contain the full request URL.
+			return nil, fmt.Errorf("send Jooble request failed")
+		}
 		return nil, fmt.Errorf("send request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
