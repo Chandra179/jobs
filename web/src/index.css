@@ -138,16 +138,6 @@
   letter-spacing: -.04em;
 }
 
-.wordmark-icon {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  border-radius: 9px;
-  background: #1f5a43;
-  color: #fff;
-}
-
 .workspace-nav { display: grid; gap: 5px; }
 
 .workspace-link {

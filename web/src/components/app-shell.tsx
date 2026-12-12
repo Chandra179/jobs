@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { BarChart3, Bookmark, BriefcaseBusiness, Search } from "lucide-react"
+import { BarChart3, Bookmark, Search } from "lucide-react"
 import { NavLink, Outlet } from "react-router-dom"
 
 import type { Job } from "@/api/jobs"
@@ -56,7 +56,7 @@ export function AppShell() {
     <div className="workspace">
       <aside className="workspace-sidebar">
         <NavLink className="wordmark" to="/" aria-label="Jobs home">
-          <span className="wordmark-icon"><BriefcaseBusiness size={19} strokeWidth={2.1} /></span>
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} width={36} height={36} alt="" />
           Jobs
         </NavLink>
         <nav className="workspace-nav" aria-label="Main navigation">
