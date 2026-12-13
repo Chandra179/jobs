@@ -47,6 +47,10 @@ type PostingSignals struct {
 
 // Process extracts distinct skill mentions and one source excerpt per responsibility theme.
 func Process(job aggregator.Job) PostingSignals {
+	return extract(job, false)
+}
+
+func extract(job aggregator.Job, byRole bool) PostingSignals {
 	text := job.DescriptionSections
 	if text == "" {
 		text = job.Description
@@ -62,6 +66,14 @@ func Process(job aggregator.Job) PostingSignals {
 		if skill.pattern.MatchString(text) {
 			result.Skills = append(result.Skills, strings.ReplaceAll(strings.ToLower(skill.name), " ", "-"))
 		}
+	}
+	if byRole {
+		for _, skill := range roleSkills {
+			if skill.pattern.MatchString(text) {
+				result.Skills = append(result.Skills, skill.name)
+			}
+		}
+		return result
 	}
 	for clause := range responsibilityCandidates(text) {
 		result.HasResponsibilityCandidates = true

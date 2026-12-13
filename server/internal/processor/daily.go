@@ -31,6 +31,10 @@ func SummarizeSearch(ctx context.Context, db *sql.DB, jobs []*aggregator.Job) ([
 	if len(ids) == 0 {
 		return []DatedDailyRow{}, nil
 	}
+	companies, err := searchIndustries(ctx, db, jobs)
+	if err != nil {
+		return nil, err
+	}
 	keys, err := json.Marshal(ids)
 	if err != nil {
 		return nil, err
@@ -67,6 +71,7 @@ func SummarizeSearch(ctx context.Context, db *sql.DB, jobs []*aggregator.Job) ([
 			days[day] = &dailyPayload{SkillCounts: make(map[string]int), Responsibilities: make(map[string]responsibility)}
 		}
 		days[day].add(job.ID, saved[job.ID])
+		days[day].addMarket(jobFunction(job), companies[employer(job).ID].Industry)
 	}
 	dates := make([]string, 0, len(days))
 	for day := range days {
@@ -86,6 +91,10 @@ func SummarizeSearch(ctx context.Context, db *sql.DB, jobs []*aggregator.Job) ([
 }
 
 type dailyPayload struct {
+	FunctionCounts                    map[string]int            `json:"function_counts,omitempty"`
+	IndustryCounts                    map[string]int            `json:"industry_counts,omitempty"`
+	ClassifiedPosts                   int                       `json:"classified_posts,omitempty"`
+	Roles                             map[string]*roleSummary   `json:"roles,omitempty"`
 	SkillCounts                       map[string]int            `json:"skill_counts"`
 	Responsibilities                  map[string]responsibility `json:"responsibilities"`
 	TotalPosts                        int                       `json:"total_posts"`
@@ -106,6 +115,10 @@ type example struct {
 }
 
 type observation struct {
+	Function  string `json:"function,omitempty"`
+	CompanyID string `json:"company_id,omitempty"`
+	Version   int    `json:"mapping_version,omitempty"`
+	Role      string `json:"role,omitempty"`
 	SourceURL string `json:"source_url"`
 	PostingSignals
 }
@@ -118,11 +131,13 @@ func UpdateDaily(ctx context.Context, db *sql.DB, searchKey string, jobs []aggre
 	}
 	type postingRow struct {
 		id, date, payload string
+		employer          company
 	}
 	var postings []postingRow
 	seen := make(map[string]struct{})
 	for _, job := range jobs {
 		var signals PostingSignals
+		var role string
 		if searchKey == SoftwareEngineer {
 			// Some feeds append " @ Company" to the role title.
 			title, _, _ := strings.Cut(job.Title, " @ ")
@@ -130,6 +145,8 @@ func UpdateDaily(ctx context.Context, db *sql.DB, searchKey string, jobs []aggre
 				continue
 			}
 			signals = Process(job)
+		} else if role = roleName(job.Title); role != "" {
+			signals = extract(job, true)
 		}
 		if job.ID == "" {
 			return fmt.Errorf("cannot store job insights for a posting without an ID")
@@ -142,11 +159,17 @@ func UpdateDaily(ctx context.Context, db *sql.DB, searchKey string, jobs []aggre
 		if job.PublishedAt != nil {
 			date = job.PublishedAt.UTC().Format(time.DateOnly)
 		}
-		payload, err := json.Marshal(observation{SourceURL: job.URL, PostingSignals: signals})
+		item := observation{Role: role, SourceURL: job.URL, PostingSignals: signals}
+		var c company
+		if searchKey == AllJobs {
+			c = employer(&job)
+			item.Function, item.CompanyID, item.Version = jobFunction(&job), c.ID, market.Version
+		}
+		payload, err := json.Marshal(item)
 		if err != nil {
 			return fmt.Errorf("encode posting %q: %w", job.ID, err)
 		}
-		postings = append(postings, postingRow{job.ID, date, string(payload)})
+		postings = append(postings, postingRow{job.ID, date, string(payload), c})
 	}
 	if len(postings) == 0 {
 		return nil
@@ -159,6 +182,9 @@ func UpdateDaily(ctx context.Context, db *sql.DB, searchKey string, jobs []aggre
 	defer func() { _ = tx.Rollback() }()
 
 	for _, posting := range postings {
+		if err := saveCompany(ctx, tx, posting.employer); err != nil {
+			return err
+		}
 		if _, execErr := tx.ExecContext(ctx, upsertPosting, searchKey, posting.id, posting.date, posting.payload); execErr != nil {
 			return fmt.Errorf("save observation for posting %q: %w", posting.id, execErr)
 		}
@@ -198,7 +224,8 @@ const upsertPosting = `
 	ON CONFLICT (search_key, posting_id) DO UPDATE SET
 		post_date = COALESCE(NULLIF(excluded.post_date, 'unknown'), job_insights_postings.post_date),
 		observation = CASE WHEN json_extract(excluded.observation, '$.has_description')
-			THEN excluded.observation ELSE job_insights_postings.observation END
+			OR excluded.search_key = 'all'
+      THEN excluded.observation ELSE job_insights_postings.observation END
 `
 
 const upsertDaily = `
@@ -212,17 +239,18 @@ const upsertDaily = `
 
 func summarizeDays(ctx context.Context, tx *sql.Tx, searchKey string) (map[string]*dailyPayload, error) {
 	rows, err := tx.QueryContext(ctx, `
-		SELECT post_date, posting_id, observation FROM job_insights_postings
+		SELECT post_date, posting_id, observation, coalesce(i.industry,'Unknown') FROM job_insights_postings
+		LEFT JOIN company_industries i ON i.company_id=json_extract(observation,'$.company_id') AND i.mapping_version=?
 		WHERE search_key = ? ORDER BY post_date, posting_id
-	`, searchKey)
+	`, market.Version, searchKey)
 	if err != nil {
 		return nil, fmt.Errorf("read job insights observations: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	days := make(map[string]*dailyPayload)
 	for rows.Next() {
-		var day, id, data string
-		if err := rows.Scan(&day, &id, &data); err != nil {
+		var day, id, data, industry string
+		if err := rows.Scan(&day, &id, &data, &industry); err != nil {
 			return nil, fmt.Errorf("scan job insights observation: %w", err)
 		}
 		var item observation
@@ -236,6 +264,9 @@ func summarizeDays(ctx context.Context, tx *sql.Tx, searchKey string) (map[strin
 			}
 		}
 		days[day].add(id, item)
+		if item.Version == market.Version {
+			days[day].addMarket(item.Function, industry)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate job insights observations: %w", err)
@@ -245,6 +276,24 @@ func summarizeDays(ctx context.Context, tx *sql.Tx, searchKey string) (map[strin
 
 func (data *dailyPayload) add(id string, item observation) {
 	data.TotalPosts++
+	if item.Role != "" {
+		if data.Roles == nil {
+			data.Roles = make(map[string]*roleSummary)
+		}
+		stat := data.Roles[item.Role]
+		if stat == nil {
+			stat = &roleSummary{Skills: make(map[string]int)}
+			data.Roles[item.Role] = stat
+		}
+		stat.Posts++
+		if item.HasDescription {
+			stat.Analyzed++
+		}
+		for _, skill := range item.Skills {
+			stat.Skills[skill]++
+		}
+		return
+	}
 	if item.HasDescription {
 		data.PostsWithDescription++
 	}

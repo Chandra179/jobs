@@ -5,6 +5,8 @@ import "time"
 // Job describes an individual vendor listing in the shared search format.
 // URL is the source listing. ApplyURL is supplied when the vendor provides one.
 type Job struct {
+	CompanyIndustry     string      `json:"-"`
+	CompanyDescription  string      `json:"-"`
 	PublishedAt         *time.Time  `json:"published_at,omitempty"`
 	ExpiresAt           *time.Time  `json:"expires_at,omitempty"`
 	Salary              *Salary     `json:"salary,omitempty"`

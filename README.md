@@ -119,7 +119,7 @@ database. Use the same `SQLITE_DSN` for the server and the refresh command.
 curl 'http://localhost:8080/jobs/insights?search_key=software-engineer&posted_from=2026-12-08&posted_to=2026-12-09&page=1&page_size=30'
 ```
 
-- `search_key` is required. `all` returns daily posting counts across the configured feeds.
+- `search_key` is required. `all` returns daily posting counts and per-role skill counts across the configured feeds.
   `software-engineer` also includes tracked skills and responsibilities for matching postings.
 - `posted_from` and `posted_to` are optional inclusive UTC dates in
   `YYYY-MM-DD` format. The endpoint returns dated rows for trend charts.
@@ -150,9 +150,40 @@ server. The API client can be pointed at another server with
 VITE_API_BASE_URL=/api
 ```
 
-Market insights reads the software engineering daily summaries and shows up to
-30 calendar days ending on the most recent saved posting date. Run the daily
+Market insights shows up to 30 calendar days. In All jobs, each title matches the
+first applicable role in `server/internal/processor/roles.json`. Unmatched titles
+still count toward posting activity. Skill percentages use postings with analyzed
+descriptions in the selected role. Run the daily
 insights command above with the API's SQLite database to populate this view.
+
+The All jobs and recent search API responses include `function_counts`, `industry_counts`
+and `classified_posts` per UTC day. The chart displays daily totals. Pending is the difference between
+`total_posts` and `classified_posts`. Unknown means the rules found insufficient
+or conflicting evidence. Employer industry uses explicit employer fields, exact
+company aliases, then employer descriptions. Job titles only determine job function.
+
+Apply the new database migrations before deploying the updated code. For D1,
+run `npx wrangler d1 migrations apply DB --remote` before deploying the Worker.
+Each scheduled tick processes up to 100 historical listings, newest first,
+including inactive listings. Each batch also rebuilds role and skill counts.
+The Go server uses the SQLite migrations and daily refresh. Older Go observations
+without original job documents remain pending until seen again.
+
+Increment `version` in `server/internal/processor/market.json` whenever rules
+change. For D1, check pending records and prioritize unmapped employers with
+the following queries, replacing 1 with the current version.
+
+```sql
+SELECT count(*) AS pending FROM jobs j
+LEFT JOIN job_classifications c ON c.job_id=j.id
+WHERE c.job_id IS NULL OR c.mapping_version<1 OR c.input_hash<>j.input_hash;
+
+SELECT i.name, count(*) AS postings FROM company_industries i
+JOIN job_classifications c USING(company_id)
+WHERE i.industry='Unknown' AND i.mapping_version=1 AND c.mapping_version=1
+GROUP BY i.company_id ORDER BY postings DESC LIMIT 25;
+```
+
 Browse jobs loads paginated search results. Saved jobs are stored in the
 current browser.
 
@@ -175,8 +206,31 @@ and needs no Go runtime. The Go service remains available for comparing results.
 
 One Cron Trigger runs every three minutes and rotates through the 20 feeds.
 Stripe runs on the hour and Himalayas at minute 15 (UTC). Remotive refreshes
-every six hours. Each refresh reads the same first listing batch as Go. Search reads
-the latest successful snapshot and reports a stale source for up to 24 hours
+every six hours. A shared trigger alternates between Fungsi.id and Jooble every six minutes, with
+an hourly refresh limit. It reads the latest page of open Indonesian jobs via
+Fungsi.id’s public MCP, keeps the Fungsi.id posting links, and needs no API key.
+
+To enable **Jooble Indonesia**, set the runtime secret with
+`npx wrangler secret put JOOBLE_API_KEY` on the jobs Worker. The Worker checks
+each Indonesian feed every 12 minutes. Jooble requests one page for
+`software engineer` in Indonesia. D1 reserves the hour before the POST,
+limiting this Worker to 24 attempts per day, including failures. Searches,
+filters and pagination read D1 without consuming the Jooble quota.
+
+To enable **JSearch Indonesia**, subscribe to JSearch on OpenWeb Ninja and set
+the Worker secret with `npx wrangler secret put OPENWEBNINJA_API_KEY` or use
+Cloudflare → Workers & Pages → jobs → Settings → Variables and Secrets.
+For local Wrangler development use the same name in `.dev.vars`.
+Without a key the Worker skips JSearch and hides it in the platform picker.
+
+The trigger at minute 00 checks the D1 lease hourly. At most once every 12 hours,
+the Worker requests the first three pages of `lowongan kerja di Indonesia`
+(`country=id`) from [search-v2](https://www.openwebninja.com/api/jsearch/docs#GET/search-v2).
+This snapshots up to 30 jobs. Each page costs one credit, so scheduled usage is
+at most 186 credits per 31 days on the [200/month free plan](https://www.openwebninja.com/api/jsearch).
+Browsing and filtering use D1 only. No extra detail or salary requests are made.
+
+Search reads the latest successful snapshot and reports a stale source for up to 24 hours
 after a failed refresh. Older observations stay in the daily insights after
 their listings leave the feed. Unchanged feed responses skip reprocessing.
 Changed feeds update the search index and affected insight dates in one D1

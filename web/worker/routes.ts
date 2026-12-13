@@ -1,6 +1,7 @@
+import { marketReady } from "./market.ts"
 import { indexToken, searchTokens } from "./terms.ts"
 import { feeds } from "./feeds.ts"
-import { searchDaily } from "./insights.ts"
+import { allJobsDaily, searchDaily } from "./insights.ts"
 import type { Database, SQLValue } from "./types.ts"
 import locations from "../../server/internal/jobs/locations.json" with { type: "json" }
 
@@ -90,19 +91,18 @@ function matchSearch(params: URLSearchParams, now: number) {
   const sourceParams = params.getAll("source")
   if (sourceParams.length > 50 || sourceParams.some((value) => value.length > 50)) throw new QueryError("invalid source")
   const sources = [...new Set(sourceParams.map((value) => value.trim()).filter(Boolean))]
-  const workplace = params.get("workplace_type") ?? ""
-  const locationKey = params.get("location") ?? ""
-  const location = Object.hasOwn(locations, locationKey) ? locations[locationKey as keyof typeof locations] : undefined
-  const jobExperience = params.get("job_experience") ?? ""
-  const jobMinimum = Object.hasOwn(jobExperienceMinimums, jobExperience)
-    ? jobExperienceMinimums[jobExperience as keyof typeof jobExperienceMinimums] : undefined
+  function selections(key: string, allowed: string[]) {
+    const ids = [...new Set(params.getAll(key).filter(Boolean))]
+    if (ids.some(id => !allowed.includes(id))) throw new QueryError("invalid " + key)
+    return ids
+  }
+  const workplaces = selections("workplace_type", ["remote", "hybrid", "onsite"])
+  const locationKeys = selections("location", Object.keys(locations))
+  const experiences = selections("job_experience", ["internship", "none", ...Object.keys(jobExperienceMinimums)])
   const sort = params.get("sort") ?? ""
   if (sources.some((source) => !feeds.some((feed) => feed.source === source))) {
     throw new QueryError("job source is not enabled")
   }
-  if (workplace && !["remote", "hybrid", "onsite"].includes(workplace)) throw new QueryError("invalid workplace_type")
-  if (locationKey && !location) throw new QueryError("invalid location")
-  if (jobExperience && jobExperience !== "internship" && jobExperience !== "none" && jobMinimum === undefined) throw new QueryError("invalid job_experience")
   if (sort && sort !== "relevance" && sort !== "newest") throw new QueryError("invalid sort")
 
   const terms = searchTokens(query).map(indexToken)
@@ -116,8 +116,9 @@ function matchSearch(params: URLSearchParams, now: number) {
     values.push(value)
   }
   if (sources.length) where("j.source IN (SELECT value FROM json_each(?))", JSON.stringify(sources))
-  if (workplace) where("j.workplace = ?", workplace)
-  if (location) {
+  if (workplaces.length) where("j.workplace IN (SELECT value FROM json_each(?))", JSON.stringify(workplaces))
+  const locationConditions = locationKeys.map(key => {
+    const location = locations[key as keyof typeof locations]
     const jobLocation = "coalesce(json_extract(j.doc, '$.location'), '')"
     const words = locationWords(jobLocation)
     const termWords = "json_extract(term.value, '$[1]')"
@@ -126,24 +127,30 @@ function matchSearch(params: URLSearchParams, now: number) {
     const terms = location.terms.map((term) => [term, " " + Array.from(term, (letter) =>
       locationSeparators.includes(letter) ? " " : letter).join("").trim().replace(/\s+/gu, " ") + " "])
     values.push(JSON.stringify(location.codes), JSON.stringify(terms))
-    conditions.push(`(
+    return `(
       EXISTS (SELECT 1 FROM json_each(?) code WHERE upper(trim(${jobLocation})) = code.value
         OR EXISTS (SELECT 1 FROM json_each(j.doc, '$.eligible_countries') c WHERE upper(trim(c.value)) = code.value))
       OR EXISTS (SELECT 1 FROM json_each(?) term WHERE ${locationMatch}
         OR EXISTS (SELECT 1 FROM json_each(j.doc, '$.eligible_countries') c WHERE lower(trim(c.value)) = json_extract(term.value, '$[0]')))
-    )`)
-  }
+    )`
+  })
+  if (locationConditions.length) conditions.push("(" + locationConditions.join(" OR ") + ")")
   if (company) where("instr(j.company, ?) > 0", company)
   if (from) where("j.post_date >= ?", from)
   if (to) where("j.post_date <= ?", to)
   if (candidate !== undefined) where("j.minimum_months <= ?", candidate)
   if (required !== undefined) where("j.minimum_months >= ?", required)
-  if (jobExperience === "none") conditions.push("j.minimum_months = 0")
-  if (jobMinimum !== undefined) where("j.minimum_months >= ?", jobMinimum)
-  if (jobExperience === "internship") {
-    where(`EXISTS (SELECT 1 FROM json_each(?) term WHERE instr(' ' || j.title_terms || ' ', ' ' || term.value || ' ') > 0
-      OR instr(${locationWords("coalesce(json_extract(j.doc, '$.employment_type'), '')")}, ' ' || term.value || ' ') > 0)`, JSON.stringify(internshipTerms))
-  }
+  const experienceConditions = experiences.map(id => {
+    if (id === "none") return "j.minimum_months = 0"
+    if (id !== "internship") {
+      values.push(jobExperienceMinimums[id as keyof typeof jobExperienceMinimums])
+      return "j.minimum_months >= ?"
+    }
+    values.push(JSON.stringify(internshipTerms))
+    return `EXISTS (SELECT 1 FROM json_each(?) term WHERE instr(' ' || j.title_terms || ' ', ' ' || term.value || ' ') > 0
+      OR instr(${locationWords("coalesce(json_extract(j.doc, '$.employment_type'), '')")}, ' ' || term.value || ' ') > 0)`
+  })
+  if (experienceConditions.length) conditions.push("(" + experienceConditions.join(" OR ") + ")")
   if (fullText) where("job_search MATCH ?", fullText)
   const matched = `
     FROM jobs j JOIN feed_state f ON f.source = j.source
@@ -155,7 +162,8 @@ function matchSearch(params: URLSearchParams, now: number) {
 type FeedState = { source: string; last_success: number; failed: number }
 
 function sourceStatuses(states: FeedState[], selected: string[], now: number) {
-  return feeds.filter((feed) => !selected.length || selected.includes(feed.source)).map((feed) => {
+  return feeds.filter((feed) => selected.length ? selected.includes(feed.source)
+    : (feed.source !== "jsearch" && feed.source !== "jooble") || states.some((state) => state.source === feed.source)).map((feed) => {
     const state = states.find((state) => state.source === feed.source)
     const status = !state?.last_success ? "unavailable" : !state.failed ? "ready"
       : state.last_success > now - staleAge ? "stale" : "unavailable"
@@ -181,7 +189,7 @@ export async function search(db: Database, params: URLSearchParams, now = Date.n
   } & FeedState>([
     db.prepare("SELECT source, last_success, failed FROM feed_state"),
     db.prepare("SELECT count(*) AS total " + matched).bind(...values),
-    db.prepare("SELECT j.doc " + matched + " ORDER BY " + rank + " j.published_ms DESC, j.id LIMIT ? OFFSET ?")
+    db.prepare("SELECT json_remove(j.doc, '$.roleSignals', '$.company_description', '$.company_industry') AS doc " + matched + " ORDER BY " + rank + " j.published_ms DESC, j.id LIMIT ? OFFSET ?")
       .bind(...values, ...rankValues, pageSize, offset),
   ])
   const sources = sourceStatuses(states.results, selected, now)
@@ -209,7 +217,7 @@ async function recentSearchInsights(db: Database, params: URLSearchParams, now: 
   const { matched, values, sources: selected } = matchSearch(searchParams, now)
   const [states, days] = await db.batch<FeedState & { post_date: string; payload: string }>([
     db.prepare("SELECT source, last_success, failed FROM feed_state"),
-    db.prepare(searchDaily(matched)).bind(...values),
+    db.prepare(searchDaily(matched, await marketReady(db))).bind(...values),
   ])
   const sources = sourceStatuses(states.results, selected, now)
   if (sources.every((item) => item.status === "unavailable")) {
@@ -244,13 +252,11 @@ export async function insights(db: Database, params: URLSearchParams, now = Date
     values.push(to)
   }
   const countSql = allJobs ? "SELECT count(DISTINCT post_date) AS total" : "SELECT count(*) AS total"
-  const rowsSql = allJobs ? `SELECT post_date,
-    strftime('%Y-%m-%dT%H:%M:%fZ', max(last_success) / 1000.0, 'unixepoch') AS updated_at,
-    json_object('total_posts', count(*), 'skill_counts', json('{}'), 'responsibilities', json('{}'),
-      'posts_matching_tracked_themes', 0) AS payload` : "SELECT post_date, updated_at, payload"
+  const rowsSql = allJobs ? allJobsDaily(filters, await marketReady(db))
+    : "SELECT post_date, updated_at, payload" + filters + " ORDER BY post_date DESC LIMIT ? OFFSET ?"
   const [count, items] = await db.batch<{ total: number; post_date: string; updated_at: string; payload: string }>([
     db.prepare(countSql + filters).bind(...values),
-    db.prepare(rowsSql + filters + (allJobs ? " GROUP BY post_date" : "") + " ORDER BY post_date DESC LIMIT ? OFFSET ?")
+    db.prepare(rowsSql)
       .bind(...values, pageSize, offset),
   ])
   return Response.json({

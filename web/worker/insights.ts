@@ -1,3 +1,24 @@
+import { marketVersion } from "./market.ts"
+
+// Both scopes start with one row per posting in the selected population.
+const marketRollups = (ready: boolean) => `classified AS MATERIALIZED (
+  ${ready ? `
+  SELECT p.day, c.job_function, c.role_signal, coalesce(i.industry, 'Unknown') AS industry
+  FROM population p JOIN job_classifications c ON c.job_id=p.id
+    AND c.input_hash=p.input_hash AND c.mapping_version=${marketVersion}
+  LEFT JOIN company_industries i ON i.company_id=c.company_id AND i.mapping_version=c.mapping_version` : `
+  SELECT p.day, NULL AS job_function, json_extract(j.doc, '$.roleSignals') AS role_signal, NULL AS industry
+  FROM population p JOIN jobs j ON j.id=p.id`}
+), functions AS (
+  SELECT day, json_group_object(job_function, n) AS function_counts, sum(n) AS processed
+  FROM (SELECT day, job_function, count(*) n FROM classified WHERE job_function IS NOT NULL GROUP BY day, job_function) GROUP BY day
+), industries AS (
+  SELECT day, json_group_object(industry, n) AS industry_counts
+  FROM (SELECT day, industry, count(*) n FROM classified WHERE job_function IS NOT NULL GROUP BY day, industry) GROUP BY day
+)`
+const marketFields = `'function_counts', json(coalesce(function_counts,'{}')),
+  'industry_counts', json(coalesce(industry_counts,'{}')), 'classified_posts', coalesce(processed,0)`
+
 const dailyRollups = `daily AS (
   SELECT day, count(*) AS total,
     coalesce(sum(json_extract(observation, '$.has_description')), 0) AS descriptions,
@@ -47,16 +68,50 @@ ON CONFLICT(search_key, post_date) DO UPDATE SET
   payload = excluded.payload, updated_at = excluded.updated_at
 WHERE job_insights_daily.payload <> excluded.payload`
 
-export function searchDaily(matched: string) {
+export function searchDaily(matched: string, ready: boolean) {
   return `
-WITH relevant AS MATERIALIZED (
-  SELECT j.id, j.post_date AS day, j.observation ${matched}
-), ${dailyRollups}
-SELECT day AS post_date, ${dailyPayload} AS payload
-${joinedDays} ORDER BY day DESC`
+WITH population AS MATERIALIZED (
+  SELECT j.id, j.input_hash, j.post_date AS day, j.observation ${matched}
+), relevant AS (SELECT * FROM population), ${dailyRollups}, ${marketRollups(ready)}
+SELECT day AS post_date, json_patch(${dailyPayload}, json_object(${marketFields})) AS payload
+${joinedDays} LEFT JOIN functions USING(day) LEFT JOIN industries USING(day) ORDER BY day DESC`
 }
 
 export const deleteEmptyDays = `
 DELETE FROM job_insights_daily WHERE search_key = 'software-engineer'
   AND post_date IN (SELECT post_date FROM dirty_insight_days)
   AND NOT EXISTS (SELECT 1 FROM jobs WHERE insight_date = job_insights_daily.post_date AND observation IS NOT NULL)`
+
+// Only read the compact role observations for the requested page of dates.
+export function allJobsDaily(filters: string, ready: boolean) {
+  return `WITH dates AS (
+    SELECT post_date, count(*) AS total,
+      strftime('%Y-%m-%dT%H:%M:%fZ', max(last_success) / 1000.0, 'unixepoch') AS updated_at
+    ${filters} GROUP BY post_date ORDER BY post_date DESC LIMIT ? OFFSET ?
+  ), population AS MATERIALIZED (
+    SELECT post_date AS day, jobs.id, jobs.input_hash
+    FROM jobs JOIN dates USING(post_date) JOIN feed_state USING(source)
+  ), ${marketRollups(ready)}, signals AS (
+    SELECT day AS post_date, role_signal AS signal FROM classified
+  ), relevant AS MATERIALIZED (
+    SELECT post_date, json_extract(signal, '$.name') AS role, signal AS observation
+    FROM signals WHERE signal IS NOT NULL
+  ), totals AS (
+    SELECT post_date, role, count(*) AS posts, sum(json_extract(observation, '$.analyzed')) AS analyzed
+    FROM relevant GROUP BY post_date, role
+  ), counts AS (
+    SELECT post_date, role, value AS skill, count(*) AS mentions
+    FROM relevant, json_each(observation, '$.skills') GROUP BY post_date, role, skill
+  ), skills AS (
+    SELECT post_date, role, json_group_object(skill, mentions) AS items FROM counts GROUP BY post_date, role
+  ), roles AS (
+    SELECT post_date, json_group_object(role, json_object('posts', posts, 'analyzed', analyzed,
+      'skill_counts', json(coalesce(items, '{}')))) AS data
+    FROM totals LEFT JOIN skills USING(post_date, role) GROUP BY post_date
+  )
+  SELECT post_date, updated_at, json_object(${marketFields}, 'total_posts', total, 'roles', json(coalesce(data, '{}')),
+    'skill_counts', json('{}'), 'responsibilities', json('{}'), 'posts_matching_tracked_themes', 0) AS payload
+  FROM dates LEFT JOIN roles USING(post_date)
+  LEFT JOIN functions ON functions.day=dates.post_date LEFT JOIN industries ON industries.day=dates.post_date
+  ORDER BY dates.post_date DESC`
+}

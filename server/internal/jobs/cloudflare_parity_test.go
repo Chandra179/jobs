@@ -109,5 +109,10 @@ func readMigration(t *testing.T) string {
 		t.Fatal(err)
 	}
 	up, _, _ := bytes.Cut(data, []byte("-- +goose Down"))
-	return string(up)
+	extra, err := os.ReadFile("../../store/migrations/sqlite/00003_company_industries.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marketSQL, _, _ := bytes.Cut(extra, []byte("-- +goose Down"))
+	return string(up) + string(marketSQL)
 }

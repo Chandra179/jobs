@@ -188,6 +188,16 @@ func normalizeRecord(source, board string, r record, defaults record) (Job, bool
 		ExpiresAt:      date(r.text(f.expires)),
 		Tags:           r.list(f.tags),
 	}
+	for _, key := range []string{"company_industry", "employer_industry", "company.industry"} {
+		if job.CompanyIndustry = r.text(key); job.CompanyIndustry != "" {
+			break
+		}
+	}
+	for _, key := range []string{"company_description", "employer_description", "jobAd.sections.companyDescription.text"} {
+		if job.CompanyDescription = r.text(key); job.CompanyDescription != "" {
+			break
+		}
+	}
 	experienceText := job.Description
 	var htmlParts []string
 	if f.descriptionHTML {

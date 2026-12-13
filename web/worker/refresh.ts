@@ -1,8 +1,9 @@
+import { classify, marketReady, marketWrites } from "./market.ts"
 import { deleteEmptyDays, updateDaily } from "./insights.ts"
 import type { Feed } from "./feeds.ts"
 import { observe } from "./signals.ts"
 import { indexTerms } from "./terms.ts"
-import type { Database, Statement } from "./types.ts"
+import type { Database, Env, Statement } from "./types.ts"
 import { eligibleRow, jsonRows, normalize, postingIdentity, record, text, xmlRows, type VendorRecord } from "./vendors.ts"
 
 const hour = 60 * 60 * 1000
@@ -12,7 +13,7 @@ const maxResponseBytes = 32 * 1024 * 1024
 const maxBatchBytes = 1_000_000
 const encode = new TextEncoder()
 // Bump when stored normalization or signals need rebuilding from the feed.
-const normalizationVersion = "6:"
+const normalizationVersion = "8:"
 
 const upsertJobs = `
 INSERT INTO jobs (id, source, input_hash, doc, published_ms, expires_ms, post_date, company, workplace,
@@ -84,6 +85,8 @@ async function postingStatements(db: Database, feed: Feed, rows: VendorRecord[],
     .all<{ id: string; input_hash: string }>()
   const hashes = new Map(prior.results.map((row) => [row.id, row.input_hash]))
   const statements: Statement[] = []
+  const ready = await marketReady(db)
+  const classifications: ReturnType<typeof classify>[] = []
   let docs: string[] = []
   let bytes = 0
 
@@ -100,8 +103,10 @@ async function postingStatements(db: Database, feed: Feed, rows: VendorRecord[],
     const expires = posting.expires_at ? Date.parse(posting.expires_at) : null
     const observation = expires === null || expires > now ? observe(posting, blocks) : null
     const post_date = posting.published_at?.slice(0, 10)
+    const classification = classify(posting, hash)
+    if (ready) classifications.push(classification)
     const doc = JSON.stringify({
-      id: posting.id, hash, doc: posting,
+      id: posting.id, hash, doc: ready ? posting : { ...posting, roleSignals: classification.role },
       published: posting.published_at ? Date.parse(posting.published_at) : null,
       expires,
       post_date, company: posting.company?.toLowerCase(), workplace: posting.workplace_type,
@@ -119,6 +124,9 @@ async function postingStatements(db: Database, feed: Feed, rows: VendorRecord[],
   }
 
   flush()
+  for (let i = 0; i < classifications.length; i += 250) {
+    statements.push(...marketWrites(db, classifications.slice(i, i + 250)))
+  }
   return statements.concat(
     db.prepare("UPDATE jobs SET active = 0 WHERE source = ? AND active = 1 AND id NOT IN (SELECT value FROM json_each(?))").bind(feed.source, ids),
     db.prepare("UPDATE jobs SET active = 1 WHERE source = ? AND active = 0 AND id IN (SELECT value FROM json_each(?))").bind(feed.source, ids),
@@ -135,8 +143,11 @@ function retryTime(value: string | null, now: number, normal: number) {
 }
 
 class VendorResponseError extends Error {
-  constructor(readonly retryAfter: string | null, status: number) {
+  readonly retryAfter: string | null
+
+  constructor(retryAfter: string | null, status: number) {
     super("Vendor returned HTTP " + status)
+    this.retryAfter = retryAfter
   }
 }
 
@@ -146,6 +157,68 @@ async function fetchVendorBody(response: Response) {
     throw new VendorResponseError(response.headers.get("Retry-After"), response.status)
   }
   return bodyBytes(response)
+}
+
+type VendorRequest = (url: string, init?: RequestInit) => Promise<Response>
+
+async function fetchFeedBody(feed: Feed, request: VendorRequest, key?: string) {
+  if (feed.source === "fungsi-id") return fetchFungsiBody(feed.url, request)
+  if (feed.source === "jooble" && key) {
+    // The API key is part of the path. Never follow redirects or log the request URL.
+    const response = await request(feed.url + encodeURIComponent(key), {
+      method: "POST",
+      redirect: "error",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ keywords: "software engineer", location: "Indonesia" }),
+    }).catch(() => { throw new Error("Jooble request failed") })
+    return fetchVendorBody(response)
+  }
+  return fetchVendorBody(await request(feed.url, key
+    ? { headers: { "X-API-Key": key }, redirect: "error" }
+    : undefined))
+}
+
+async function fetchFungsiBody(url: string, request: VendorRequest) {
+  const headers = new Headers({ Accept: "application/json, text/event-stream", "Content-Type": "application/json" })
+  function post(message: VendorRecord) {
+    return request(url, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", ...message }) })
+  }
+  async function result(response: Response, id: number) {
+    const body = new TextDecoder().decode(await fetchVendorBody(response))
+    const messages = response.headers.get("Content-Type")?.includes("text/event-stream")
+      ? body.split(/\r?\n\r?\n/).map((event) => event.split(/\r?\n/)
+        .filter((line) => line.startsWith("data:")).map((line) => line.slice(5)).join("\n")).filter(Boolean)
+      : [body]
+    for (const message of messages) {
+      const reply = record(JSON.parse(message))
+      if (reply.id !== id) continue
+      const value = record(reply.result)
+      if (reply.error || !reply.result || value.isError) break
+      return value
+    }
+    throw new Error("Fungsi.id MCP returned an unsuccessful response")
+  }
+  const hello = await post({ id: 1, method: "initialize", params: {
+    protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "Jobs", version: "1.0" },
+  } })
+  const version = text((await result(hello, 1)).protocolVersion)
+  if (!version) throw new Error("Fungsi.id MCP did not negotiate a protocol version")
+  headers.set("MCP-Protocol-Version", version)
+  const session = hello.headers.get("MCP-Session-Id")
+  if (session) headers.set("MCP-Session-Id", session)
+
+  const initialized = await post({ method: "notifications/initialized" })
+  if (!initialized.ok) await fetchVendorBody(initialized)
+  else await initialized.body?.cancel()
+
+  const listings = await result(await post({
+    id: 2, method: "tools/call", params: { name: "search_jobs", arguments: { page: 1 } },
+  }), 2)
+  const content = Array.isArray(listings.content) ? listings.content.map(record) : []
+  const data = listings.structuredContent ?? JSON.parse(text(content.find((part) => part.type === "text")?.text))
+  const jobs = record(data).jobs
+  if (!Array.isArray(jobs)) throw new Error("Fungsi.id MCP response did not contain a jobs array")
+  return encode.encode(JSON.stringify({ jobs }))
 }
 
 async function fetchDetails(feed: Feed, raw: unknown, request: (url: string) => Promise<Response>) {
@@ -171,24 +244,30 @@ async function fetchDetails(feed: Feed, raw: unknown, request: (url: string) => 
   return details
 }
 
-export async function refreshFeed(db: Database, feed: Feed, fetchVendor = fetch, now = Date.now()) {
+export async function refreshFeed(db: Database, feed: Feed, fetchVendor = fetch, now = Date.now(), keys: Pick<Env, "JOOBLE_API_KEY" | "OPENWEBNINJA_API_KEY"> = {}) {
+  const requiresKey = feed.source === "jsearch" || feed.source === "jooble"
+  const key = feed.source === "jooble" ? keys.JOOBLE_API_KEY?.trim()
+    : feed.source === "jsearch" ? keys.OPENWEBNINJA_API_KEY?.trim() : undefined
+  if (requiresKey && !key) return
+  const next = now + (feed.intervalHours ?? 1) * hour
   const token = crypto.randomUUID()
   const lease = await db.prepare(`
-    UPDATE feed_state SET lease_until = ?, lock_token = ?
-    WHERE source = ? AND next_attempt <= ? AND lease_until <= ? RETURNING feed_hash
-  `).bind(now + 20 * 60_000, token, feed.source, now, now).first<{ feed_hash: string | null }>()
+    INSERT INTO feed_state (source, lease_until, lock_token) VALUES (?, ?, ?)
+    ON CONFLICT(source) DO UPDATE SET lease_until = excluded.lease_until, lock_token = excluded.lock_token
+    WHERE next_attempt <= ? AND lease_until <= ? RETURNING feed_hash
+  `).bind(feed.source, requiresKey ? next : now + 20 * 60_000, token, now, now).first<{ feed_hash: string | null }>()
   if (!lease) return
-  const next = now + (feed.intervalHours ?? 1) * hour
   try {
-    const signal = AbortSignal.timeout(30_000)
-    const request = (url: string) => fetchVendor(url, {
-      headers: {
+    const signal = AbortSignal.timeout(feed.source === "jsearch" ? 60_000 : 30_000)
+    const request: VendorRequest = (url, init) => {
+      const headers = new Headers({
         Accept: feed.format ? "application/rss+xml, application/atom+xml, application/xml, text/xml" : "application/json",
         "User-Agent": "Jobs-Job-Client/1.0",
-      },
-      signal,
-    })
-    const body = await fetchVendorBody(await request(feed.url))
+      })
+      new Headers(init?.headers).forEach((value, name) => headers.set(name, value))
+      return fetchVendor(url, { ...init, headers, signal })
+    }
+    const body = await fetchFeedBody(feed, request, key)
     const decode = () => new TextDecoder().decode(body)
     const detail = feed.details ? await fetchDetails(feed, JSON.parse(decode()), request) : null
     const feedHash = await digest(detail ? encode.encode(JSON.stringify(detail)) : body)

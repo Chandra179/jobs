@@ -12,6 +12,8 @@ export interface Database {
   batch<T = unknown>(statements: Statement[]): Promise<{ results: T[] }[]>
 }
 export interface Env {
+  JOOBLE_API_KEY?: string
+  OPENWEBNINJA_API_KEY?: string
   DB: Database
   ASSETS: { fetch(request: Request): Promise<Response> }
 }
@@ -32,6 +34,8 @@ export type Posting = {
   source_id: string
   board?: string
   title: string
+  company_industry?: string
+  company_description?: string
   company?: string
   location?: string
   workplace_type?: string

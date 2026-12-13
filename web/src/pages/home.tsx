@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { ArrowRight, ArrowUpRight, CalendarDays, ChevronDown } from "lucide-react"
 import { Link, useLocation, useOutletContext } from "react-router-dom"
 
-import type { InsightsResult } from "@/api/jobs"
+import type { InsightsResult, RoleSummary } from "@/api/jobs"
 import { useApiQuery } from "@/api/use-api-query"
 import type { Workspace } from "@/components/app-shell"
 import { InsightsViewPicker } from "@/components/insights-view-picker"
@@ -11,7 +11,7 @@ import { dateLabel, skillLabel, sourceLink, themeLabels, trendDates } from "@/li
 import { insightPeriods, insightsParams, type InsightPeriod } from "@/lib/job-search"
 
 export function HomePage() {
-  const { searchInsights, period, setPeriod } = useOutletContext<Workspace>()
+  const { browseUrl, searchInsights, period, setPeriod } = useOutletContext<Workspace>()
   const { recent, results, loadSearchInsights } = searchInsights
   const { state } = useLocation()
   const [selectedSearch, setSelectedSearch] = useState(() => recent.find((item) => item.id === state?.insightSearchId))
@@ -40,7 +40,7 @@ export function HomePage() {
         <div className="masthead-copy">
           <h1 id="insights-title">Market insights</h1>
           <p>Track posting activity across all jobs or explore one of your recent searches.</p>
-          <Link className="masthead-link" to="/jobs">Browse jobs <ArrowRight size={16} /></Link>
+          <Link className="masthead-link" to={browseUrl}>Browse jobs <ArrowRight size={16} /></Link>
         </div>
       </section>
 
@@ -94,16 +94,24 @@ function InsightsDashboard({ latest, dates, period, dateRange, rows, showDetails
   const selected = byDate.get(selectedDate)
   const maxPosts = Math.max(15, Math.ceil(Math.max(...days.map((day) => day.total_posts)) / 15) * 15)
   const postings = days.reduce((sum, day) => sum + day.total_posts, 0)
-  const analyzed = days.reduce((sum, day) => sum + (day.posts_with_description ?? 0), 0)
-  const skillTotals = new Map<string, number>()
+  const pending = postings - days.reduce((sum, day) => sum + (day.classified_posts ?? 0), 0)
+  const [selectedRole, setSelectedRole] = useState<string>()
+  const totals = new Map<string, RoleSummary>()
   for (const day of days) {
-    for (const [skill, count] of Object.entries(day.skill_counts)) {
-      skillTotals.set(skill, (skillTotals.get(skill) ?? 0) + count)
+    for (const [name, role] of Object.entries(day.roles ?? {})) {
+      const total = totals.get(name) ?? { posts: 0, analyzed: 0, skill_counts: {} }
+      total.posts += role.posts
+      total.analyzed += role.analyzed
+      for (const [skill, count] of Object.entries(role.skill_counts)) {
+        total.skill_counts[skill] = (total.skill_counts[skill] ?? 0) + count
+      }
+      totals.set(name, total)
     }
   }
-  const topSkills = Array.from(skillTotals)
-    .sort(([skillA, a], [skillB, b]) => b - a || skillLabel(skillA).localeCompare(skillLabel(skillB)))
-    .slice(0, 6)
+  const roles = [...totals].sort(([a, x], [b, y]) => y.posts - x.posts || a.localeCompare(b))
+  const activeRole = roles.find(([name]) => name === selectedRole) ?? roles[0]
+  const classified = roles.reduce((sum, [, role]) => sum + role.posts, 0)
+  const analyzed = days.reduce((sum, day) => sum + (day.posts_with_description ?? 0), 0)
   const focusDate = dateLabel(selectedDate)
   const selectedIndex = dates.indexOf(selectedDate)
   const responsibilities = Object.entries(selected?.responsibilities ?? {})
@@ -137,7 +145,6 @@ function InsightsDashboard({ latest, dates, period, dateRange, rows, showDetails
               <h2 id="activity-title">Posting activity</h2>
               <p>Postings by publication date · UTC</p>
             </div>
-            <span className="chart-key"><span />Postings</span>
           </div>
           <div className="chart" aria-label="Daily posting activity">
             <div className="chart-ticks" aria-hidden="true">
@@ -153,7 +160,7 @@ function InsightsDashboard({ latest, dates, period, dateRange, rows, showDetails
                     const label = dateLabel(date) + ", " + (count ?? 0) + " postings"
                     return (
                       <button
-                        key={date} className="chart-day" type="button" title={label} aria-label={label}
+                        key={date} className="chart-day" type="button" aria-label={label}
                         aria-pressed={selectedBar} onClick={() => setFocusedDate(date)} ref={selectedBar ? activeBar : null}
                       >
                         <span className="chart-bar" style={{ height: count === undefined ? 2 : Math.max(3, count / maxPosts * 100) + "%" }}>
@@ -174,30 +181,35 @@ function InsightsDashboard({ latest, dates, period, dateRange, rows, showDetails
             </div>
           </div>
           <p className="chart-caption">
-            {showDetails && analyzed > 0 ? "Select a date to inspect its responsibilities." : "Select a date to see its posting count."}
+            Select a bar to see the posting count.
+            {showDetails && analyzed > 0 && " Select a date to inspect its responsibilities."}
             <span className="chart-scroll-hint" data-period={period}> Scroll to see more dates.</span>
           </p>
         </section>
 
-        {showDetails && <section className="insights-panel skills-panel" aria-labelledby="skills-title">
+        {showDetails && <SkillsPanel subtitle={period + " days"} postings={postings} analyzed={analyzed}
+          counts={days.map((day) => day.skill_counts)} />}
+      </div>
+
+      {!showDetails && <div className="insights-grid role-grid">
+        <section className="insights-panel skills-panel" aria-labelledby="roles-title">
           <div className="panel-heading">
             <div>
-              <h2 id="skills-title">Top skills</h2>
-              <p>{period} days{analyzed > 0 && ` · ${analyzed} of ${postings} postings analyzed`}</p>
+              <h2 id="roles-title">Top roles</h2>
+              <p>{classified} of {postings} postings matched a tracked role{pending > 0 && ` · ${pending} pending`}</p>
             </div>
           </div>
-          {topSkills.length > 0 && postings > 0 ? (
-            <ul className="skill-ranking">
-              {topSkills.map(([key, count]) => (
-                <li key={key}>
-                  <div><span>{skillLabel(key)}</span><strong>{count}</strong></div>
-                  <div className="skill-track" aria-hidden="true"><span style={{ width: count / Math.max(analyzed, count) * 100 + "%" }} /></div>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="panel-empty">{analyzed ? "No tracked skills found in this period." : "Skill analysis is unavailable for these postings."}</p>}
-        </section>}
-      </div>
+          {activeRole ? <div className="role-list" role="group" aria-label="Select a role to see its skills">
+            {roles.map(([name, role]) => (
+              <button key={name} type="button" aria-pressed={name === activeRole[0]} onClick={() => setSelectedRole(name)}>
+                <span>{name}</span><strong>{role.posts}</strong>
+              </button>
+            ))}
+          </div> : <p className="panel-empty">{pending ? "Role analysis is in progress." : "No tracked roles found in this period."}</p>}
+        </section>
+        {activeRole && <SkillsPanel subtitle={activeRole[0]} postings={activeRole[1].posts}
+          analyzed={activeRole[1].analyzed} counts={[activeRole[1].skill_counts]} />}
+      </div>}
 
       {showDetails && <section className="insights-panel responsibilities-panel" aria-labelledby="responsibilities-title">
         <div className="panel-heading">
@@ -230,5 +242,43 @@ function InsightsDashboard({ latest, dates, period, dateRange, rows, showDetails
         ) : <p className="panel-empty">{!selected ? "No matching postings on this date." : selected.posts_with_description ? "No tracked responsibilities found on this date." : "Responsibility analysis is unavailable for these postings."}</p>}
       </section>}
     </>
+  )
+}
+
+function SkillsPanel({ subtitle, postings, analyzed, counts }: {
+  subtitle: string
+  postings: number
+  analyzed: number
+  counts: Record<string, number>[]
+}) {
+  const totals = new Map<string, number>()
+  for (const skills of counts) {
+    for (const [skill, count] of Object.entries(skills)) {
+      totals.set(skill, (totals.get(skill) ?? 0) + count)
+    }
+  }
+  const topSkills = [...totals]
+    .sort(([a, x], [b, y]) => y - x || skillLabel(a).localeCompare(skillLabel(b)))
+    .slice(0, 6)
+
+  return (
+    <section className="insights-panel skills-panel" aria-labelledby="skills-title" aria-live="polite">
+      <div className="panel-heading">
+        <div>
+          <h2 id="skills-title">Top skills</h2>
+          <p>{subtitle} · {analyzed} of {postings} postings analyzed</p>
+        </div>
+      </div>
+      {topSkills.length ? (
+        <ul className="skill-ranking">
+          {topSkills.map(([key, count]) => (
+            <li key={key}>
+              <div><span>{skillLabel(key)}</span><strong>{count} · {Math.round(count / Math.max(analyzed, count) * 100)}%</strong></div>
+              <div className="skill-track" aria-hidden="true"><span style={{ width: count / Math.max(analyzed, count) * 100 + "%" }} /></div>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="panel-empty">{analyzed ? "No tracked skills found in this period." : "Skill analysis is unavailable for these postings."}</p>}
+    </section>
   )
 }

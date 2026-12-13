@@ -13,6 +13,13 @@ type Fields = {
 }
 
 const jsonFields: Partial<Record<Source, Fields>> = {
+  jooble: { collection: "jobs", id: "id", title: "title", company: "company", location: "location",
+    employment: "type", description: "snippet", url: "link" },
+  jsearch: { collection: "jobs", id: "job_id", title: "job_title", company: "employer_name",
+    employment: "job_employment_type", description: "job_description", plain: true, location: "job_location",
+    url: "job_apply_link", apply: "job_apply_link", published: "job_posted_at_datetime_utc" },
+  "fungsi-id": { collection: "jobs", id: "slug", title: "title", company: "company", employment: "type",
+    url: "url", published: "published", tags: "categories" },
   jobicy: { collection: "jobs", id: "id", title: "jobTitle", company: "companyName", location: "jobGeo", employment: "jobType", description: "jobDescription", url: "url", published: "pubDate", expires: "expiryDate", tags: "jobIndustry" },
   himalayas: { collection: "jobs", id: "guid", title: "title", company: "companyName", employment: "employmentType", description: "description", url: "applicationLink", apply: "applicationLink", published: "pubDate", expires: "expiryDate", tags: "categories" },
   remotive: { collection: "jobs", id: "id", title: "title", company: "company_name", location: "candidate_required_location", employment: "job_type", description: "description", url: "url", published: "publication_date", tags: "tags" },
@@ -110,6 +117,11 @@ function workplace(value: unknown, remote: unknown = false, hybrid: unknown = fa
 }
 
 export function jsonRows(feed: Feed, raw: unknown): unknown[] {
+  if (feed.source === "jsearch") {
+    const response = record(raw)
+    if (response.status !== "OK") throw new Error("JSearch returned an unsuccessful response")
+    raw = response.data
+  }
   const collection = feed.details === "hacker-news" ? undefined : fieldsFor(feed).collection
   const rows = collection ? record(raw)[collection] : raw
   if (!Array.isArray(rows)) throw new Error("Vendor response did not contain its jobs array")
@@ -126,6 +138,8 @@ export function xmlRows(feed: Feed, raw: string): VendorRecord[] {
 }
 
 export function eligibleRow(feed: Feed, row: VendorRecord) {
+  if (feed.source === "jsearch") return !text(row.job_country) || text(row.job_country).toUpperCase() === "ID"
+  if (feed.source === "fungsi-id") return row.status === "open"
   if (feed.source === "ashby") return row.isListed !== false
   if (feed.source === "hacker-news") return row.type === "job" && row.dead !== true && row.deleted !== true
   if (feed.source === "smartrecruiters") return row.visibility === "PUBLIC" && row.active !== false
@@ -150,6 +164,7 @@ export function postingIdentity(feed: Feed, row: VendorRecord) {
   const companyHint = separator >= 0 ? rawTitle.slice(0, separator).trim() : undefined
   const sourceID = text(read(row, fields.id))
   let link = url(read(row, fields.url))
+  if (feed.source === "jsearch" && !link) link = url(row.job_google_link)
   if (feed.source === "hacker-news" && sourceID) link = "https://news.ycombinator.com/item?id=" + sourceID
   if (feed.format === "atom") {
     const links = (Array.isArray(row.link) ? row.link : [row.link]).map(record)
@@ -212,6 +227,25 @@ export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<R
   let tags = list(read(row, fields.tags))
   let compensation: Posting["salary"]
   switch (feed.source) {
+    case "jooble":
+      if (!/\bindonesia\b/i.test(location)) location = [location, "Indonesia"].filter(Boolean).join(", ")
+      compensation = salary(row, undefined, undefined, undefined, undefined, "salary")
+      // Jooble supplies an update timestamp, not the original publication date.
+      break
+    case "jsearch":
+      location ||= [row.job_city, row.job_state].map(text).filter(Boolean).join(", ")
+      if (text(row.job_country).toUpperCase() === "ID" && !/\bindonesia\b/i.test(location)) {
+        location = [location, "Indonesia"].filter(Boolean).join(", ")
+      }
+      workplaceType = workplace(undefined, row.job_is_remote)
+      compensation = salary(row, "job_min_salary", "job_max_salary", undefined, "job_salary_period",
+        text(row.job_salary_string) ? "job_salary_string" : "job_salary")
+      break
+    case "fungsi-id":
+      location = [row.city, row.province, "Indonesia"].map(text).filter(Boolean).join(", ")
+      workplaceType = workplace(undefined, row.remote)
+      compensation = salary(row, undefined, undefined, undefined, undefined, "salary")
+      break
     case "jobicy": compensation = salary(row, "salaryMin", "salaryMax", "salaryCurrency", "salaryPeriod"); break
     case "himalayas":
       eligibleCountries = list(row.locationRestrictions)
@@ -252,6 +286,9 @@ export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<R
     : structuredValue >= 0 && structuredValue <= 1200 ? Math.ceil(structuredValue) : undefined
   const posting: Posting = {
     ...base, source: feed.source, board: feed.board, company: company || undefined,
+    company_industry: text(row.company_industry) || text(row.employer_industry) || text(read(row, "company.industry")) || undefined,
+    company_description: text(row.company_description) || text(row.employer_description)
+      || text(read(row, "jobAd.sections.companyDescription.text")) || undefined,
     location: location || undefined, workplace_type: workplaceType,
     employment_type: text(read(row, fields.employment)) || undefined,
     description: content.description || undefined, apply_url: url(read(row, fields.apply)) || undefined,

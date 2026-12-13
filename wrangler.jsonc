@@ -1,5 +1,6 @@
 {
   "name": "jobs",
+  "keep_vars": true,
   "main": "web/worker/index.ts",
   "compatibility_date": "2026-10-01",
   "routes": [
@@ -22,7 +23,8 @@
   },
   "triggers": {
     "crons": [
-      "*/3 * * * *"
+      "*/3 * * * *",
+      "1-59/6 * * * *"
     ]
   },
   "d1_databases": [

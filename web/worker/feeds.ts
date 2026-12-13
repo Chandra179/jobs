@@ -23,7 +23,17 @@ export const additionalFeeds = [
   { source: "taiwan-frontend-jobs", url: "https://api.github.com/repos/f2etw/jobs/issues?per_page=30&state=open" },
 ] as const
 
-export type Source = typeof stripe | typeof himalayas | (typeof additionalFeeds)[number]["source"]
+const fungsi = { source: "fungsi-id", url: "https://api.fungsi.id/mcp" } as const
+
+const jooble = { source: "jooble", url: "https://id.jooble.org/api/" } as const
+
+export const jsearch = {
+  source: "jsearch",
+  url: "https://api.openwebninja.com/jsearch/search-v2?query=lowongan+kerja+di+Indonesia&country=id&num_pages=3",
+  intervalHours: 12,
+} as const
+
+export type Source = typeof jooble.source | typeof jsearch.source | typeof fungsi.source | typeof stripe | typeof himalayas | (typeof additionalFeeds)[number]["source"]
 export type Feed = {
   source: Source
   url: string
@@ -36,13 +46,18 @@ export const feeds: readonly Feed[] = [
   { source: stripe, board: "stripe", url: "https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true" },
   { source: himalayas, url: "https://himalayas.app/jobs/api/search" },
   ...additionalFeeds,
+  fungsi,
+  jsearch,
+  jooble,
 ]
 
-export function listPlatforms() {
-  return Response.json({ platforms: feeds.map(({ source }) => ({ id: source, name: platformName(source) })) })
+export function listPlatforms(includeJSearch = false, includeJooble = false) {
+  const enabled = feeds.filter(feed => (includeJSearch || feed !== jsearch) && (includeJooble || feed !== jooble))
+  return Response.json({ platforms: enabled.map(({ source }) => ({ id: source, name: platformName(source) })) })
 }
 
 export const refreshCron = "*/3 * * * *"
+const indonesiaCron = "1-59/6 * * * *"
 // Keep Stripe on the hour and Himalayas at minute 15. Each of the other
 // feeds shares the trigger but has its own three-minute slot.
 const hourly = [feeds[0], ...additionalFeeds.slice(0, 4), feeds[1], ...additionalFeeds.slice(4)]
@@ -51,6 +66,8 @@ export function scheduledFeed(cron: string, scheduledTime: number): Feed | undef
   // Cloudflare can still deliver the prior triggers while the new one propagates.
   if (cron === "0 * * * *") return feeds[0]
   if (cron === "15 * * * *") return feeds[1]
+  // Stagger the two imports to keep each invocation within the Worker CPU budget.
+  if (cron === indonesiaCron) return new Date(scheduledTime).getUTCMinutes() % 12 === 1 ? fungsi : jooble
   if (cron !== refreshCron) return
   const minute = new Date(scheduledTime).getUTCMinutes()
   return hourly[Math.floor(minute / 3)]

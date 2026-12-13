@@ -2,7 +2,7 @@ import { descriptionBlocks } from "../shared/description-markup.ts"
 import { responsibilityCandidates } from "./responsibility-sections.ts"
 import type { Posting } from "./types.ts"
 
-const skills: [string, RegExp][] = [
+export const skills: [string, RegExp][] = [
   ["aws", /\b(?:aws|amazon web services)\b/i],
   ["azure", /\b(?:microsoft )?azure\b/i],
   ["c#", /\bc#(?:$|[^\p{L}\p{N}_])/iu],

@@ -30,6 +30,12 @@ func TestJobInsightsHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	up, _, _ := strings.Cut(string(migration), "-- +goose Down")
+	extra, err := os.ReadFile("../../store/migrations/sqlite/00003_company_industries.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marketSQL, _, _ := strings.Cut(string(extra), "-- +goose Down")
+	up += marketSQL
 	if _, migrationErr := db.ExecContext(ctx, up); migrationErr != nil {
 		t.Fatal(migrationErr)
 	}

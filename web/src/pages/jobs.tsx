@@ -1,17 +1,17 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react"
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, Bookmark, BriefcaseBusiness, ChevronDown, MapPin, Search,
+  ArrowLeft, ArrowRight, ArrowUpRight, Bookmark, BriefcaseBusiness, MapPin, Search,
 } from "lucide-react"
 import { Link, useOutletContext, useSearchParams } from "react-router-dom"
 
 import type { Job, JobPlatform, SearchResult } from "@/api/jobs"
 import { useApiQuery } from "@/api/use-api-query"
 import type { Workspace } from "@/components/app-shell"
-import { PlatformPicker } from "@/components/platform-picker"
+import { FilterPicker } from "@/components/platform-picker"
 import { RequestStatus } from "@/components/request-status"
 import { jobDescriptionBlocks, type DescriptionList } from "@/lib/job-description"
 import { dateLabel, sourceLink } from "@/lib/job-display"
-import { describeSearch, experienceOptions, locations, platformSelectionLabel, searchFilterNames, searchFilters, workplaceLabels } from "@/lib/job-search"
+import { describeSearch, experienceOptions, locations, platformSelectionLabel, searchFilters, workplaceLabels } from "@/lib/job-search"
 import { platformName } from "../../shared/job-platforms"
 
 const pageSize = 10
@@ -105,64 +105,68 @@ function SearchForm({ filters, submit, catalog }: {
   catalog: ReturnType<typeof useApiQuery<{ platforms: JobPlatform[] }>>
 }) {
   const candidate = filters.get("candidate_experience_months")
-  const [selected, setSelected] = useState(() => filters.getAll("source"))
-  const [platformsOpen, setPlatformsOpen] = useState(false)
+  const { draft, setDraft } = useOutletContext<Workspace>()
+  const values = draft ?? filters
+  const [openFilter, setOpenFilter] = useState("")
   const platforms = catalog.data?.platforms.slice().sort((a, b) => a.name.localeCompare(b.name))
+
+  function picker(key: string, title: string, entries?: readonly (readonly [string, string])[]) {
+    const options = entries?.map(([id, name]) => ({ id, name })) ?? platforms
+    const selected = values.getAll(key)
+    if (key === "job_experience" && values.has("candidate_experience_months")) selected.push("candidate")
+    const names = options?.filter(option => selected.includes(option.id)).map(option => option.name)
+    const label = key === "source" ? platformSelectionLabel(selected)
+      : selected.length > 1 ? selected.length + " selected" : names?.[0] ?? "Any " + title.toLowerCase()
+
+    function change(ids: string[]) {
+      const next = new URLSearchParams(values)
+      next.delete(key)
+      if (key === "job_experience") next.delete("candidate_experience_months")
+      for (const id of ids) {
+        if (key === "job_experience" && id === "candidate" && candidate !== null) {
+          next.set("candidate_experience_months", candidate)
+        } else next.append(key, id)
+      }
+      setDraft(next)
+    }
+
+    return <FilterPicker title={title} options={options} label={label} selected={selected} onChange={change}
+      open={openFilter === key} onOpenChange={open => setOpenFilter(current => open ? key : current === key ? "" : current)}
+      error={key === "source" ? catalog.error : undefined} retry={key === "source" ? catalog.retry : undefined} />
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const next = new URLSearchParams()
-    for (const name of searchFilterNames) {
-      const value = String(form.get(name) ?? "").trim()
-      if (value) next.set(name, value)
-    }
-    if (next.get("job_experience") === "candidate") {
-      next.delete("job_experience")
-      if (candidate !== null) next.set("candidate_experience_months", candidate)
-    }
-    for (const source of selected) next.append("source", source)
-    setPlatformsOpen(false)
+    const next = new URLSearchParams(values)
+    next.set("q", String(new FormData(event.currentTarget).get("q") ?? ""))
+    setOpenFilter("")
     submit(searchFilters(next))
   }
 
   return (
-    <form className="job-filters" role="search" onSubmit={handleSubmit}>
+    <form className="job-filters" role="search" onSubmit={handleSubmit} onChange={(event) => {
+      const field = event.target
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement) || !field.name) return
+      const next = new URLSearchParams(values)
+      next.set(field.name, field.value)
+      setDraft(next)
+    }}>
       <div className="job-search">
         <Search size={18} aria-hidden="true" />
-        <input type="search" name="q" aria-label="Search jobs" placeholder="Search title, company, or skill" defaultValue={filters.get("q") ?? ""} maxLength={200} />
+        <input type="search" name="q" aria-label="Search jobs" placeholder="Search title, company, or skill" defaultValue={values.get("q") ?? ""} maxLength={200} />
       </div>
-      <label className="select-control">
-        <select name="workplace_type" aria-label="Workplace" defaultValue={filters.get("workplace_type") ?? ""}>
-          <option value="">Any workplace</option>
-          {Object.entries(workplaceLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-        <ChevronDown size={15} aria-hidden="true" />
-      </label>
-      <label className="select-control">
-        <select name="job_experience" aria-label="Job experience" defaultValue={filters.get("job_experience") ?? (candidate !== null ? "candidate" : "")}>
-          <option value="">Any experience</option>
-          {experienceOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          {candidate !== null && <option value="candidate">I have {candidate} months</option>}
-        </select>
-        <ChevronDown size={15} aria-hidden="true" />
-      </label>
-      <label className="select-control">
-        <select name="location" aria-label="Location" defaultValue={filters.get("location") ?? ""}>
-          <option value="">Any location</option>
-          {locations.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-        <ChevronDown size={15} aria-hidden="true" />
-      </label>
-      <PlatformPicker platforms={platforms} selected={selected} onChange={setSelected} open={platformsOpen}
-        onOpenChange={setPlatformsOpen} error={catalog.error} retry={catalog.retry} />
+      {picker("workplace_type", "Workplace", Object.entries(workplaceLabels))}
+      {picker("job_experience", "Experience", candidate === null ? experienceOptions
+        : [...experienceOptions, ["candidate", `I have ${candidate} months`]])}
+      {picker("location", "Location", locations)}
+      {picker("source", "Platforms")}
       <button type="submit" className="primary-action search-submit">Search</button>
     </form>
   )
 }
 
 export function JobsPage({ savedOnly = false }: { savedOnly?: boolean }) {
-  const { saved, searchInsights } = useOutletContext<Workspace>()
+  const { browseUrl, setDraft, saved, searchInsights } = useOutletContext<Workspace>()
   const [params, setParams] = useSearchParams()
   const filters = searchFilters(params)
   const sources = filters.getAll("source")
@@ -190,6 +194,7 @@ export function JobsPage({ savedOnly = false }: { savedOnly?: boolean }) {
   }
 
   function submitSearch(next: URLSearchParams) {
+    setDraft(null)
     setParams(next)
     searchInsights.rememberSearch(next)
   }
@@ -242,13 +247,13 @@ export function JobsPage({ savedOnly = false }: { savedOnly?: boolean }) {
           <h2>{savedOnly ? "No saved jobs yet" : page > 1 ? "This page is empty" : "No matching jobs"}</h2>
           <p>{savedOnly ? "Save a job while browsing to find it here later." : page > 1 ? "Return to the first page to see the latest results." : sources.length ? "Try searching across all platforms." : "Try a different search term or clear your filters."}</p>
           {savedOnly ? (
-            <Link className="primary-action" to="/jobs">Browse jobs <ArrowRight size={16} /></Link>
+            <Link className="primary-action" to={browseUrl}>Browse jobs <ArrowRight size={16} /></Link>
           ) : page > 1 ? (
             <button className="primary-action" type="button" onClick={() => changePage(1)}>First page</button>
           ) : sources.length > 0 ? (
             <button className="primary-action" type="button" onClick={clearPlatforms}>Search all platforms</button>
           ) : filters.size > 0 && (
-            <button className="primary-action" type="button" onClick={() => setParams({})}>Clear filters</button>
+            <button className="primary-action" type="button" onClick={() => submitSearch(new URLSearchParams())}>Clear filters</button>
           )}
         </section>
       )}

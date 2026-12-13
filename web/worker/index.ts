@@ -1,10 +1,11 @@
+import { backfillMarket } from "./market.ts"
 import { refreshFeed } from "./refresh.ts"
 import { insights, QueryError, search } from "./routes.ts"
-import { listPlatforms, scheduledFeed } from "./feeds.ts"
+import { jsearch, listPlatforms, refreshCron, scheduledFeed } from "./feeds.ts"
 import type { Env } from "./types.ts"
 
 const api = new Map<string, (db: Env["DB"], params: URLSearchParams) => Response | Promise<Response>>([
-  ["/api/jobs/insights", insights], ["/api/jobs/search", search], ["/api/jobs/sources", listPlatforms],
+  ["/api/jobs/insights", insights], ["/api/jobs/search", search],
 ])
 
 function reply(error: string, status: number, headers: HeadersInit = {}) {
@@ -15,7 +16,9 @@ export default {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url)
     if (url.pathname !== "/api" && !url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request)
-    const endpoint = api.get(url.pathname)
+    const endpoint = url.pathname === "/api/jobs/sources"
+      ? () => listPlatforms(Boolean(env.OPENWEBNINJA_API_KEY?.trim()), Boolean(env.JOOBLE_API_KEY?.trim()))
+      : api.get(url.pathname)
     if (!endpoint) return reply("API route not found.", 404)
     if (request.method !== "GET") return reply("Use GET for this endpoint.", 405, { Allow: "GET" })
     try {
@@ -28,8 +31,16 @@ export default {
   },
 
   async scheduled(controller: { cron: string; scheduledTime: number }, env: Env) {
+    try {
+      const processed = await backfillMarket(env.DB)
+      if (processed) console.log("Market backfill batch", processed)
+    } catch (error) {
+      console.error("Market backfill failed", error)
+    }
     const feed = scheduledFeed(controller.cron, controller.scheduledTime)
-    if (!feed) return
-    await refreshFeed(env.DB, feed, fetch, controller.scheduledTime)
+    if (feed) await refreshFeed(env.DB, feed, fetch, controller.scheduledTime, env)
+    if (controller.cron === refreshCron && new Date(controller.scheduledTime).getUTCMinutes() === 0) {
+      await refreshFeed(env.DB, jsearch, fetch, controller.scheduledTime, env)
+    }
   },
 }

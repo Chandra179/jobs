@@ -17,8 +17,7 @@ export const experienceOptions = [
   ["internship", "Internship"], ["none", "0 years"], ["over-2", ">2 years"],
   ["over-4", ">4 years"], ["over-6", ">6 years"],
 ] as const
-export const searchFilterNames = ["q", "workplace_type", "job_experience", "location"] as const
-export const filterNames = [...searchFilterNames, "candidate_experience_months"] as const
+const multiFilters = ["workplace_type", "job_experience", "location", "source"] as const
 export const insightPeriods = [7, 14, 30] as const
 export type InsightPeriod = typeof insightPeriods[number]
 
@@ -26,12 +25,14 @@ export type RecentSearch = { id: string; query: string; title: string; filters: 
 
 export function searchFilters(params: URLSearchParams) {
   const search = new URLSearchParams()
-  for (const key of filterNames) {
-    const value = params.get(key)?.trim()
-    if (value) search.set(key, value)
+  const query = params.get("q")?.trim()
+  if (query) search.set("q", query)
+  for (const key of multiFilters) {
+    const values = new Set(params.getAll(key).map(value => value.trim()).filter(Boolean))
+    for (const value of [...values].sort()) search.append(key, value)
   }
-  const sources = new Set(params.getAll("source").map((value) => value.trim()).filter(Boolean))
-  for (const source of Array.from(sources).sort()) search.append("source", source)
+  const candidate = params.get("candidate_experience_months")?.trim()
+  if (candidate) search.set("candidate_experience_months", candidate)
   return search
 }
 
@@ -45,12 +46,14 @@ export function describeSearch(params: URLSearchParams): RecentSearch | undefine
   const query = search.toString()
   if (!query) return undefined
   const title = search.get("q")?.replace(/\s+/gu, " ") || "All titles"
-  const workplace = search.get("workplace_type") as Workplace | null
-  const location = locations.find(([value]) => value === search.get("location"))?.[1]
-  const experience = experienceOptions.find(([value]) => value === search.get("job_experience"))?.[1]
+  function labels(key: string, options: readonly (readonly [string, string])[]) {
+    const selected = search.getAll(key)
+    return options.filter(([id]) => selected.includes(id)).map(([, label]) => label).join(", ")
+  }
   const candidate = search.get("candidate_experience_months")
   const sources = search.getAll("source")
-  const filters = [location, workplace && workplaceLabels[workplace], experience, candidate && `I have ${candidate} months`,
+  const filters = [labels("location", locations), labels("workplace_type", Object.entries(workplaceLabels)),
+    labels("job_experience", experienceOptions), candidate && `I have ${candidate} months`,
     sources.length && platformSelectionLabel(sources)].filter(Boolean).join(" · ")
   const id = new URLSearchParams(search)
   if (id.has("q")) id.set("q", title.toLowerCase())
