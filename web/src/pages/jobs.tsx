@@ -11,6 +11,7 @@ import { FilterPicker } from "@/components/platform-picker"
 import { RequestStatus } from "@/components/request-status"
 import { jobDescriptionBlocks, type DescriptionList } from "@/lib/job-description"
 import { dateLabel, sourceLink } from "@/lib/job-display"
+import { jobPay, type JobPay } from "@/lib/job-salary"
 import { describeSearch, experienceOptions, locations, platformSelectionLabel, searchFilters, workplaceLabels } from "@/lib/job-search"
 import { platformName } from "../../shared/job-platforms"
 
@@ -44,13 +45,22 @@ function JobDescriptionList({ list }: { list: DescriptionList }) {
   )
 }
 
+function Salary({ pay, compact = false }: { pay: JobPay; compact?: boolean }) {
+  return (
+    <span className={compact ? "job-pay job-pay-compact" : "job-pay"}>
+      <span className={compact ? "sr-only" : "job-pay-label"}>Salary</span>
+      <span className="job-pay-value">{pay.value}</span>
+      {!compact && <span className="job-pay-note">{pay.note}</span>}
+    </span>
+  )
+}
+
 function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; toggleSaved: () => void }) {
   const source = sourceLink(job.url)
   const apply = sourceLink(job.apply_url)
   const experience = experienceLabel(job.experience?.minimum_required_months)
   const workplace = job.workplace_type && workplaceLabels[job.workplace_type]
-  const pay = job.salary
-  const salary = pay && (pay.text || [pay.currency, [pay.min, pay.max].filter((value) => value !== undefined).join(" – "), pay.period].filter(Boolean).join(" "))
+  const pay = jobPay(job)
   const description = jobDescriptionBlocks(job.description_formatted ?? job.description ?? "", job.description_headings, job.description_formatted !== undefined)
 
   return (
@@ -61,13 +71,18 @@ function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; togg
           <Bookmark size={19} fill={saved ? "currentColor" : "none"} />
         </button>
       </div>
-      <div className="job-detail-title">
-        {job.company && <p>{job.company}</p>}
-        <h2>{job.title}</h2>
-      </div>
-      <div className="job-detail-meta">
-        {job.location && <span><MapPin size={15} aria-hidden="true" />{job.location}</span>}
-        {[workplace, job.employment_type, experience, salary].filter(Boolean).map((item, index) => <span key={index}>{item}</span>)}
+      <div className="job-detail-heading">
+        <div>
+          <div className="job-detail-title">
+            {job.company && <p>{job.company}</p>}
+            <h2>{job.title}</h2>
+          </div>
+          <div className="job-detail-meta">
+            {job.location && <span><MapPin size={15} aria-hidden="true" />{job.location}</span>}
+            {[workplace, job.employment_type, experience].filter(Boolean).map((item, index) => <span key={index}>{item}</span>)}
+          </div>
+        </div>
+        {pay && <Salary pay={pay} />}
       </div>
       {job.eligible_countries && job.eligible_countries.length > 0 && (
         <p className="job-source">Eligible countries: {job.eligible_countries.join(", ")}</p>
@@ -287,15 +302,19 @@ function JobResults({ results, footer }: { results: Job[]; footer?: ReactNode })
             const isSaved = savedIDs.has(job.id)
             const workplace = job.workplace_type && workplaceLabels[job.workplace_type]
             const meta = [workplace, experienceLabel(job.experience?.minimum_required_months)].filter(Boolean).join(" · ")
+            const pay = jobPay(job)
             return (
               <li key={job.id} className="job-row" data-active={selected.id === job.id}>
                 <button className="job-option" type="button" aria-pressed={selected.id === job.id} onClick={() => selectJob(job.id)} ref={selected.id === job.id ? selectedResult : null}>
                   <CompanyMark job={job} />
-                  <span className="job-row-copy">
-                    <strong>{job.title}</strong>
-                    <span>{[job.company || job.source, job.location].filter(Boolean).join(" · ")}</span>
-                    {meta && <span className="job-row-meta">{meta}</span>}
-                    <span className="job-platform">via {platformName(job.source)}</span>
+                  <span className="job-row-content">
+                    <span className="job-row-copy">
+                      <strong>{job.title}</strong>
+                      <span>{[job.company || job.source, job.location].filter(Boolean).join(" · ")}</span>
+                      {meta && <span className="job-row-meta">{meta}</span>}
+                      <span className="job-platform">via {platformName(job.source)}</span>
+                    </span>
+                    {pay && <Salary pay={pay} compact />}
                   </span>
                 </button>
                 <button className="quiet-icon row-save" type="button" aria-label={(isSaved ? "Remove saved " : "Save ") + job.title} aria-pressed={isSaved} onClick={() => toggleSaved(job)}>
