@@ -46,6 +46,7 @@ type PostingSignals struct {
 	Skills                      []string          `json:"skills,omitempty"`
 	HasDescription              bool              `json:"has_description"`
 	HasResponsibilityCandidates bool              `json:"has_responsibility_candidates"`
+	RecruitmentChecked          bool              `json:"recruitment_checked,omitempty"`
 }
 
 // Process extracts skill mentions and source excerpts for duties and qualifications.
@@ -70,18 +71,22 @@ func extract(job aggregator.Job, byRole bool) PostingSignals {
 			result.Skills = append(result.Skills, strings.ReplaceAll(strings.ToLower(skill.name), " ", "-"))
 		}
 	}
+	analysis := job.Analysis
+	if analysis == nil {
+		extracted := jobanalysis.Extract(text)
+		analysis = &extracted
+	}
 	if byRole {
 		for _, skill := range roleSkills {
 			if skill.pattern.MatchString(text) {
 				result.Skills = append(result.Skills, skill.name)
 			}
 		}
+		result.RecruitmentChecked = true
+		if hasRecruitmentEvidence(analysis) {
+			result.Skills = append(result.Skills, "Recruitment")
+		}
 		return result
-	}
-	analysis := job.Analysis
-	if analysis == nil {
-		extracted := jobanalysis.Extract(text)
-		analysis = &extracted
 	}
 	result.HasResponsibilityCandidates = len(analysis.Duties) > 0
 	result.Responsibilities = themeQuotes(analysis.Duties, responsibilityThemes)

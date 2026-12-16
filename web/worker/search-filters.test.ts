@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import { test } from "node:test"
 
-import { backfillMarket, classify } from "./market.ts"
+import { backfillMarket, classify, marketVersion } from "./market.ts"
 import { backfillJobAnalysis } from "./job-analysis-backfill.ts"
 import { jsearch, listPlatforms, scheduledFeed } from "./feeds.ts"
 import { refreshFeed } from "./refresh.ts"
@@ -379,6 +379,32 @@ test("all jobs groups title variants once and separates skills by role and date"
     "Backend Developer": { posts: 2, analyzed: 2, skill_counts: { go: 1, docker: 1 } },
     "Data Analyst": { posts: 1, analyzed: 1, skill_counts: { Excel: 1, sql: 1 } },
   })
+})
+
+test("engineering manager skills count hiring evidence without counting applicant recruitment", async () => {
+  using sqlite = new DatabaseSync(":memory:")
+  migrate(sqlite)
+  const db = adapter(sqlite)
+  const title = "Engineering Manager"
+  const insert = sqlite.prepare(`INSERT INTO jobs (id,source,input_hash,doc,post_date,title_terms,metadata_terms,description_terms)
+    VALUES (?, 'greenhouse', '', ?, '2026-12-10', '', '', '')`)
+  const staleSignal = JSON.stringify({ name: title, analyzed: true, skills: ["java", "Recruitment"] })
+  const cache = sqlite.prepare(`INSERT INTO job_classifications (job_id,input_hash,mapping_version,job_function,role_signal)
+    VALUES (?, '', ?, 'Technology', ?)`)
+  for (const [id, description] of [
+    ["process", "What you'll do\nLead a team building Java services.\nRecruitment process\nOur recruitment team will contact applicants."],
+    ["hiring", "Responsibilities\nHire and mentor engineers.\nRequirements\nExperience with Java."],
+    ["experience", "Minimum qualifications\nExperience with technical recruitment.\nExperience with Java."],
+  ]) {
+    insert.run(id, JSON.stringify({ id, title, description }))
+    cache.run(id, marketVersion, staleSignal)
+  }
+  const getRole = async () => (await (await insights(db, new URLSearchParams("search_key=all"))).json())
+    .days[0].payload.roles[title]
+  assert.deepEqual(await getRole(), { posts: 3, analyzed: 3, skill_counts: { java: 3 } })
+  assert.equal(await backfillMarket(db), 3)
+  assert.equal(await backfillMarket(db), 0)
+  assert.deepEqual(await getRole(), { posts: 3, analyzed: 3, skill_counts: { java: 3, Recruitment: 2 } })
 })
 
 test("market rules use employer evidence independently of title and skills", () => {

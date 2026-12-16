@@ -41,7 +41,7 @@ function employer(job: Posting) {
 
 export function classify(job: Posting, hash: string) {
   return { id: job.id, hash, job_function: jobFunction(job), ...employer(job),
-    role: roleSignals(job.title ?? "", job.description ?? "") }
+    role: roleSignals(job.title ?? "", job.description ?? "", job.analysis, job.description_formatted ?? job.description) }
 }
 
 // Compare the input hash inside the write transaction in case a refresh raced the backfill.
@@ -79,6 +79,7 @@ export async function backfillMarket(db: Database, limit = 100) {
   const { results } = await db.prepare(`SELECT j.id, j.input_hash, j.doc
     FROM jobs j LEFT JOIN job_classifications c ON c.job_id=j.id
     WHERE c.job_id IS NULL OR c.mapping_version < ? OR c.input_hash <> j.input_hash
+      OR (c.role_signal IS NOT NULL AND json_extract(c.role_signal, '$.recruitment_checked') IS NOT 1)
     ORDER BY j.post_date DESC LIMIT ?`).bind(marketVersion, limit)
     .all<{ id: string; input_hash: string; doc: string }>()
   if (results.length) await db.batch(marketWrites(db, results.map(row =>

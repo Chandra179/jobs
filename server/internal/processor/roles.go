@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+
+	"github.com/Chandra179/jobs/server/internal/jobanalysis"
 )
 
 //go:embed roles.json
@@ -19,6 +21,7 @@ type namedPattern struct {
 }
 
 var roles, roleSkills []namedPattern
+var recruitmentPattern *regexp.Regexp
 var separators = regexp.MustCompile("[^a-z0-9]+")
 
 func init() {
@@ -33,6 +36,8 @@ func init() {
 	if err := json.Unmarshal(extraSkills, &extra); err != nil {
 		panic(err)
 	}
+	recruitmentPattern = regexp.MustCompile("(?i)\\b(?:" + extra["Recruitment"] + ")\\b")
+	delete(extra, "Recruitment")
 	for name, pattern := range extra {
 		flags := "(?i)"
 		if name == "Excel" {
@@ -40,6 +45,17 @@ func init() {
 		}
 		roleSkills = append(roleSkills, namedPattern{name, regexp.MustCompile(flags + `\b(?:` + pattern + `)\b`)})
 	}
+}
+
+func hasRecruitmentEvidence(analysis *jobanalysis.Analysis) bool {
+	for _, group := range [][]string{analysis.Duties, analysis.RequiredQualifications, analysis.PreferredQualifications} {
+		for _, quote := range group {
+			if recruitmentPattern.MatchString(quote) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func roleName(title string) string {

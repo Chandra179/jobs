@@ -22,7 +22,7 @@
   "Negotiation": "negotiation|negosiasi",
   "Financial reporting": "financial reporting|laporan keuangan",
   "SAP": "sap",
-  "Recruitment": "recruitment|rekrutmen",
+  "Recruitment": "(?:hir(?:e|es|ed|ing)|recruit(?:s|ed|ing)?|interview(?:s|ed|ing)?) (?:and (?:train|mentor|develop|onboard|retain|grow|hire|recruit|build) )?(?:(?:new|technical|senior|junior|qualified|top|high-performing|software|engineering) )*(?:engineers?|developers?|candidates?|staff|talent|teammates?|teams?|team members?|employees?|people|hires?)|(?:lead|manage|run|oversee|own|drive|support|coordinate|improve|design|build|scale)(?:s|d|ed|ing)? (?:the |our |technical |engineering |full[- ]cycle |end[- ]to[- ]end )*(?:recruitment|recruiting|hiring)(?: (?:process|pipeline|efforts|strategy|initiatives|team))?|(?:experience|background|track record|expertise) (?:in |with |of )?(?:technical |engineering |full[- ]cycle |end[- ]to[- ]end )*(?:hiring|recruitment|recruiting|rekrutmen)|(?:technical|full[- ]cycle|end[- ]to[- ]end|campus|high[- ]volume) (?:recruitment|recruiting)|(?:memimpin|mengelola|menangani|melakukan) (?:proses )?rekrutmen",
   "Zendesk": "zendesk",
   "Git": "git",
   "Node.js": "node[.]?js",

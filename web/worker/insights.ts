@@ -112,7 +112,9 @@ export function allJobsDaily(filters: string, ready: boolean) {
     FROM relevant GROUP BY post_date, role
   ), counts AS (
     SELECT post_date, role, value AS skill, count(*) AS mentions
-    FROM relevant, json_each(observation, '$.skills') GROUP BY post_date, role, skill
+    FROM relevant, json_each(observation, '$.skills')
+    WHERE value <> 'Recruitment' OR json_extract(observation, '$.recruitment_checked') = 1
+    GROUP BY post_date, role, skill
   ), skills AS (
     SELECT post_date, role, json_group_object(skill, mentions) AS items FROM counts GROUP BY post_date, role
   ), roles AS (

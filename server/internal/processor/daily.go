@@ -296,6 +296,9 @@ func (data *dailyPayload) add(id string, item observation) {
 			stat.Analyzed++
 		}
 		for _, skill := range item.Skills {
+			if skill == "Recruitment" && !item.RecruitmentChecked {
+				continue
+			}
 			stat.Skills[skill]++
 		}
 		return
