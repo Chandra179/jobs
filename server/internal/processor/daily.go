@@ -70,7 +70,11 @@ func SummarizeSearch(ctx context.Context, db *sql.DB, jobs []*aggregator.Job) ([
 		if days[day] == nil {
 			days[day] = &dailyPayload{SkillCounts: make(map[string]int), Responsibilities: make(map[string]responsibility)}
 		}
-		days[day].add(job.ID, saved[job.ID])
+		item := saved[job.ID]
+		if signals := Process(*job); signals.HasDescription {
+			item = observation{SourceURL: job.URL, PostingSignals: signals}
+		}
+		days[day].add(job.ID, item)
 		days[day].addMarket(jobFunction(job), companies[employer(job).ID].Industry)
 	}
 	dates := make([]string, 0, len(days))

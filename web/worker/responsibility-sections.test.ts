@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
-import { responsibilityCandidates } from "./responsibility-sections.ts"
+import { analysisVersion, extractJobAnalysis } from "../shared/job-analysis-extractor.ts"
 import { observe } from "./signals.ts"
 import type { Posting } from "./types.ts"
 
@@ -9,6 +10,17 @@ const posting: Posting = {
   id: "greenhouse:stripe:1", source: "greenhouse", source_id: "1",
   title: "Software Engineer", url: "https://example.com/job/1",
 }
+
+test("extracts the same source quotes as Go for mixed and multilingual postings", () => {
+  const examples = JSON.parse(readFileSync(new URL("../../server/internal/jobanalysis/examples.json", import.meta.url), "utf8"))
+  for (const { name, text, ...quotes } of examples) {
+    assert.deepEqual(extractJobAnalysis(text), { version: analysisVersion, ...quotes }, name)
+  }
+  const frontend = { ...posting, title: "Frontend Developer" }
+  assert.deepEqual(observe(frontend, "Key Contributions\nBuild internal applications.").responsibilities, {
+    "build-and-operate-services": "Build internal applications.",
+  })
+})
 
 test("classifies headings and excludes requirements, skills, company copy, and benefits", () => {
   const text = [
@@ -21,7 +33,7 @@ test("classifies headings and excludes requirements, skills, company copy, and b
     "About us", "You will design services.",
     "What we offer", "You will work with cross-functional teams.",
   ].join("\n")
-  assert.deepEqual([...responsibilityCandidates(text)], [
+  assert.deepEqual(extractJobAnalysis(text).duties, [
     "Mentor engineers.", "Build APIs with PostgreSQL.", "Improve service reliability.",
   ])
   assert.deepEqual(observe(posting, text)?.responsibilities, {
@@ -36,13 +48,13 @@ test("prefers explicit duty excerpts and recognizes flattened section labels", (
   const text = "About the role: Build services for product teams. Key Responsibilities Design APIs. " +
     "Job Requirements: experience building services. What We Offer: You will work with product teams."
   assert.deepEqual(observe(posting, text)?.responsibilities, {
-    "build-and-operate-services": "Design APIs",
+    "build-and-operate-services": "Design APIs.",
   })
 })
 
 test("uses eligible unlabelled action clauses without treating pitch or requirements as duties", () => {
   const text = "We build scalable services. You will design APIs. Qualifications\nYou will mentor engineers."
   assert.deepEqual(observe(posting, text)?.responsibilities, {
-    "build-and-operate-services": "You will design APIs",
+    "build-and-operate-services": "You will design APIs.",
   })
 })

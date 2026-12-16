@@ -1,3 +1,5 @@
+import type { JobAnalysis } from "../../shared/job-analysis.ts"
+
 export type Workplace = "remote" | "hybrid" | "onsite"
 export type JobPlatform = { id: string; name: string }
 
@@ -13,6 +15,7 @@ export type Job = {
   description?: string
   description_formatted?: string
   description_headings?: { text: string; level: number }[]
+  analysis?: JobAnalysis
   published_at?: string
   url: string
   apply_url?: string

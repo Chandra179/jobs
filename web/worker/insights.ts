@@ -52,13 +52,15 @@ const dailyPayload = `json_object(
   'posts_with_responsibility_candidates', candidates, 'posts_matching_tracked_themes', matches
 )`
 const joinedDays = "FROM daily LEFT JOIN skill_objects USING(day) LEFT JOIN theme_objects USING(day)"
+// Earlier observations existed only for titles in the legacy report.
+const legacyScope = "coalesce(json_extract(observation, '$.legacy_software_engineer'), 1) = 1"
 
 // Scheduled rollups include historical observations on dates flagged by ingestion.
 export const updateDaily = `
 WITH relevant AS MATERIALIZED (
   SELECT id, insight_date AS day, observation
   FROM dirty_insight_days JOIN jobs ON insight_date = dirty_insight_days.post_date
-  WHERE observation IS NOT NULL
+  WHERE observation IS NOT NULL AND ${legacyScope}
 ), ${dailyRollups}
 INSERT INTO job_insights_daily(search_key, post_date, payload)
 SELECT 'software-engineer', daily.day, ${dailyPayload}
@@ -80,7 +82,8 @@ ${joinedDays} LEFT JOIN functions USING(day) LEFT JOIN industries USING(day) ORD
 export const deleteEmptyDays = `
 DELETE FROM job_insights_daily WHERE search_key = 'software-engineer'
   AND post_date IN (SELECT post_date FROM dirty_insight_days)
-  AND NOT EXISTS (SELECT 1 FROM jobs WHERE insight_date = job_insights_daily.post_date AND observation IS NOT NULL)`
+  AND NOT EXISTS (SELECT 1 FROM jobs WHERE insight_date = job_insights_daily.post_date
+    AND observation IS NOT NULL AND ${legacyScope})`
 
 // Only read the compact role observations for the requested page of dates.
 export function allJobsDaily(filters: string, ready: boolean) {

@@ -1,5 +1,5 @@
 import { descriptionBlocks } from "../shared/description-markup.ts"
-import { responsibilityCandidates } from "./responsibility-sections.ts"
+import { extractJobAnalysis } from "../shared/job-analysis-extractor.ts"
 import type { Posting } from "./types.ts"
 
 export const skills: [string, RegExp][] = [
@@ -32,12 +32,10 @@ const themes: [string, RegExp][] = [
 ]
 
 export function observe(posting: Posting, blocks: string) {
-  if (!/\b(?:software engineers?|swe)\b/i.test(posting.title.split(" @ ")[0])) return null
   const text = blocks.includes("<") || blocks.includes("&lt;") ? descriptionBlocks(blocks) : blocks
+  const analysis = posting.analysis ?? extractJobAnalysis(text)
   const responsibilities: Record<string, string> = {}
-  let has_responsibility_candidates = false
-  for (const clause of responsibilityCandidates(text)) {
-    has_responsibility_candidates = true
+  for (const clause of analysis.duties) {
     for (const [key, pattern] of themes) {
       if (responsibilities[key]) continue
       const match = pattern.exec(clause)
@@ -48,7 +46,8 @@ export function observe(posting: Posting, blocks: string) {
   return {
     source_url: posting.url,
     has_description: text.trim() !== "",
-    has_responsibility_candidates,
+    has_responsibility_candidates: analysis.duties.length > 0,
+    legacy_software_engineer: /\b(?:software engineers?|swe)\b/i.test(posting.title?.split(" @ ")[0] ?? ""),
     skills: skills.filter(([, pattern]) => pattern.test(text)).map(([key]) => key),
     responsibilities,
   }

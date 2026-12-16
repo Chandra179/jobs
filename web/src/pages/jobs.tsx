@@ -14,6 +14,7 @@ import { dateLabel, sourceLink } from "@/lib/job-display"
 import { jobPay } from "@/lib/job-salary"
 import { describeSearch, experienceOptions, locations, platformSelectionLabel, searchFilters, workplaceLabels } from "@/lib/job-search"
 import { platformName } from "../../shared/job-platforms"
+import { analysisVersion, extractJobAnalysis } from "../../shared/job-analysis-extractor"
 
 const pageSize = 10
 
@@ -51,7 +52,14 @@ function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; togg
   const experience = experienceLabel(job.experience?.minimum_required_months)
   const workplace = job.workplace_type && workplaceLabels[job.workplace_type]
   const pay = jobPay(job)
-  const description = jobDescriptionBlocks(job.description_formatted ?? job.description ?? "", job.description_headings, job.description_formatted !== undefined)
+  const descriptionText = job.description_formatted ?? job.description ?? ""
+  const description = jobDescriptionBlocks(descriptionText, job.description_headings, job.description_formatted !== undefined)
+  const analysis = job.analysis?.version === analysisVersion ? job.analysis : extractJobAnalysis(descriptionText)
+  const sections = [
+    { title: "Duties", quotes: analysis.duties },
+    { title: "Required qualifications", quotes: analysis.required_qualifications },
+    { title: "Preferred qualifications", quotes: analysis.preferred_qualifications },
+  ]
 
   return (
     <>
@@ -83,6 +91,12 @@ function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; togg
         {apply && apply !== source && <a className="secondary-action" href={apply} target="_blank" rel="noreferrer">Apply <ArrowUpRight size={16} /></a>}
         <span className="job-platform">via {platformName(job.source)}{job.board && " · " + job.board}</span>
       </div>
+      {sections.map(({ title, quotes }) => quotes.length > 0 && (
+        <section className="detail-section" key={title}>
+          <h3>{title}</h3>
+          <ul>{quotes.map((quote) => <li key={quote}><q>{quote}</q></li>)}</ul>
+        </section>
+      ))}
       <section className="detail-section">
         <h3>Job description</h3>
         <div className="job-description">

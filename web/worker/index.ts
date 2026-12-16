@@ -1,4 +1,5 @@
 import { backfillMarket } from "./market.ts"
+import { backfillJobAnalysis } from "./job-analysis-backfill.ts"
 import { refreshFeed } from "./refresh.ts"
 import { insights, QueryError, search } from "./routes.ts"
 import { jsearch, listPlatforms, refreshCron, scheduledFeed } from "./feeds.ts"
@@ -31,6 +32,12 @@ export default {
   },
 
   async scheduled(controller: { cron: string; scheduledTime: number }, env: Env) {
+    try {
+      const processed = await backfillJobAnalysis(env.DB, controller.scheduledTime)
+      if (processed) console.log("Job analysis backfill batch", processed)
+    } catch (error) {
+      console.error("Job analysis backfill failed", error)
+    }
     try {
       const processed = await backfillMarket(env.DB)
       if (processed) console.log("Market backfill batch", processed)

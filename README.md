@@ -187,6 +187,19 @@ GROUP BY i.company_id ORDER BY postings DESC LIMIT 25;
 Browse jobs loads paginated search results. Saved jobs are stored in the
 current browser.
 
+Job details group source quotes into duties, required qualifications, and
+preferred qualifications. Search results expose these groups in the
+`analysis` object. The Worker analyzes new listings during ingestion and
+reprocesses up to 100 stored listings per scheduled invocation, including
+listings that have left their feeds. Apply the D1 migrations and deploy the
+Worker to start the backfill. To check its progress in D1, run:
+
+```sql
+SELECT coalesce(json_extract(doc, '$.analysis.version'), 0) AS version, count(*) AS jobs
+FROM jobs
+GROUP BY version;
+```
+
 When hosting `web/dist`, serve `index.html` for frontend routes and route
 `/api/*` to the Go server with the `/api` prefix removed.
 

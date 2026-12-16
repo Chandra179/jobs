@@ -240,17 +240,22 @@ func normalizeRecord(source, board string, r record, defaults record) (Job, bool
 		}
 	case "smartrecruiters":
 		job.WorkplaceType = workplace("", r.flag("location.remote"), r.flag("location.hybrid"))
-		htmlParts = []string{
-			r.text("jobAd.sections.jobDescription.text"),
-			r.text("jobAd.sections.qualifications.text"),
-			r.text("jobAd.sections.additionalInformation.text"),
+		htmlParts = []string{r.text("jobAd.sections.jobDescription.text")}
+		if text := r.text("jobAd.sections.qualifications.text"); text != "" {
+			htmlParts = append(htmlParts, "<h2>Qualifications</h2>"+text)
+		}
+		if text := r.text("jobAd.sections.additionalInformation.text"); text != "" {
+			htmlParts = append(htmlParts, "<h2>Additional information</h2>"+text)
 		}
 	case "recruitee":
 		job.WorkplaceType = workplace("", r.flag("remote"), r.flag("hybrid"))
 		if job.WorkplaceType == "" && r.flag("on_site") {
 			job.WorkplaceType = "onsite"
 		}
-		htmlParts = []string{r.text("description"), r.text("requirements")}
+		htmlParts = []string{r.text("description")}
+		if text := r.text("requirements"); text != "" {
+			htmlParts = append(htmlParts, "<h2>Requirements</h2>"+text)
+		}
 		job.Salary = salary(r, "salary.min", "salary.max", "salary.currency", "salary.period", "")
 	case "workable":
 		job.Company = defaults.text("name")

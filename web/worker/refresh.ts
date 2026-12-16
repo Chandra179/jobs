@@ -2,6 +2,7 @@ import { classify, marketReady, marketWrites } from "./market.ts"
 import { deleteEmptyDays, updateDaily } from "./insights.ts"
 import type { Feed } from "./feeds.ts"
 import { observe } from "./signals.ts"
+import { extractJobAnalysis } from "../shared/job-analysis-extractor.ts"
 import { indexTerms } from "./terms.ts"
 import type { Database, Env, Statement } from "./types.ts"
 import { eligibleRow, jsonRows, normalize, postingIdentity, record, text, xmlRows, type VendorRecord } from "./vendors.ts"
@@ -13,7 +14,7 @@ const maxResponseBytes = 32 * 1024 * 1024
 const maxBatchBytes = 1_000_000
 const encode = new TextEncoder()
 // Bump when stored normalization or signals need rebuilding from the feed.
-const normalizationVersion = "8:"
+const normalizationVersion = "9:"
 
 const upsertJobs = `
 INSERT INTO jobs (id, source, input_hash, doc, published_ms, expires_ms, post_date, company, workplace,
@@ -100,6 +101,7 @@ async function postingStatements(db: Database, feed: Feed, rows: VendorRecord[],
     const hash = await digest(encode.encode(JSON.stringify(feed.source === "workable" ? [row, defaults.name] : row)))
     if (hashes.get(identity.id) === hash) continue
     const { posting, blocks } = normalize(feed, row, identity, defaults)
+    posting.analysis = extractJobAnalysis(blocks)
     const expires = posting.expires_at ? Date.parse(posting.expires_at) : null
     const observation = expires === null || expires > now ? observe(posting, blocks) : null
     const post_date = posting.published_at?.slice(0, 10)

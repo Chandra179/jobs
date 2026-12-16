@@ -195,9 +195,16 @@ export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<R
     ? { description: raw, formatted: undefined, blocks: raw, headings: [] }
     : descriptions([text(row.encoded) || raw])
   if (feed.source === "smartrecruiters") {
-    content = descriptions(["jobDescription", "qualifications", "additionalInformation"].map((key) => text(read(row, "jobAd.sections." + key + ".text"))))
+    const qualifications = text(read(row, "jobAd.sections.qualifications.text"))
+    const additional = text(read(row, "jobAd.sections.additionalInformation.text"))
+    content = descriptions([
+      text(read(row, "jobAd.sections.jobDescription.text")),
+      qualifications && "<h2>Qualifications</h2>" + qualifications,
+      additional && "<h2>Additional information</h2>" + additional,
+    ])
   } else if (feed.source === "recruitee") {
-    content = descriptions([raw, text(row.requirements)])
+    const requirements = text(row.requirements)
+    content = descriptions([raw, requirements && "<h2>Requirements</h2>" + requirements])
   } else if (feed.source === "lever" && Array.isArray(row.lists)) {
     const extra = row.lists.map(record).flatMap((section) => {
       const content = descriptions([text(section.content)])

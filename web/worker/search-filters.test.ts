@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite"
 import { test } from "node:test"
 
 import { backfillMarket, classify } from "./market.ts"
+import { backfillJobAnalysis } from "./job-analysis-backfill.ts"
 import { jsearch, listPlatforms, scheduledFeed } from "./feeds.ts"
 import { refreshFeed } from "./refresh.ts"
 import { insights, QueryError, search } from "./routes.ts"
@@ -11,10 +12,45 @@ import { indexTerms } from "./terms.ts"
 import type { Database, SQLValue, Statement } from "./types.ts"
 
 function migrate(sqlite: DatabaseSync) {
-  for (const migration of ["0001_jobs.sql", "0003_market.sql"]) {
+  for (const migration of ["0001_jobs.sql", "0003_market.sql", "0004_job_analysis.sql"]) {
     sqlite.exec(readFileSync(new URL("../../cloudflare/migrations/" + migration, import.meta.url), "utf8"))
   }
 }
+
+test("reprocesses saved and inactive postings and includes every title in search insights", async () => {
+  using sqlite = new DatabaseSync(":memory:")
+  migrate(sqlite)
+  const now = Date.parse("2026-12-12T01:00:00Z")
+  sqlite.prepare("UPDATE feed_state SET last_success = ?").run(now)
+  const insert = sqlite.prepare(
+    "INSERT INTO jobs (id, source, active, input_hash, doc, post_date, title_terms, metadata_terms, description_terms)" +
+      " VALUES (?, 'greenhouse', ?, 'original', ?, '2026-12-11', '', '', '')",
+  )
+  const description = "💻 What You'll Do\nDesign web applications.\n" +
+    "What You'll Bring\nExperience with SQL.\nNice to have\nReact experience."
+  for (const [id, title, active] of [
+    ["a", "Frontend Developer", 1], ["b", "Software Engineer", 1], ["c", "Design Lead", 0],
+  ] as const) {
+    insert.run(id, active, JSON.stringify({id, title, description, source: "greenhouse", url: "https://example.org/" + id}))
+  }
+  const db = adapter(sqlite)
+  assert.equal(await backfillJobAnalysis(db, now, 2), 2)
+  assert.equal(await backfillJobAnalysis(db, now, 2), 1)
+  assert.equal(await backfillJobAnalysis(db, now, 2), 0)
+  const archived = sqlite.prepare("SELECT active, doc, input_hash FROM jobs WHERE id = 'c'").get()
+  assert.equal(archived?.active, 0)
+  assert.equal(archived?.input_hash, "original")
+  assert.deepEqual(JSON.parse(String(archived?.doc)).analysis.duties, ["Design web applications."])
+
+  const results = await (await search(db, new URLSearchParams("source=greenhouse"), now)).json()
+  assert.equal(results.jobs.length, 2)
+  assert.deepEqual(results.jobs[0].analysis.required_qualifications, ["Experience with SQL."])
+  assert.deepEqual(results.jobs[0].analysis.preferred_qualifications, ["React experience."])
+  const recent = await (await insights(db, new URLSearchParams("search_key=search&source=greenhouse"), now)).json()
+  assert.equal(recent.days[0].payload.responsibilities["build-and-operate-services"].posts, 2)
+  const legacy = await (await insights(db, new URLSearchParams("search_key=software-engineer"), now)).json()
+  assert.equal(legacy.days[0].payload.total_posts, 1)
+})
 
 function adapter(sqlite: DatabaseSync): Database {
   const query = (sql: string, values: SQLValue[] = []): Statement => ({

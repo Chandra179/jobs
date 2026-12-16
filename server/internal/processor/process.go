@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Chandra179/jobs/server/internal/aggregator"
+	"github.com/Chandra179/jobs/server/internal/jobanalysis"
 )
 
 const SoftwareEngineer = "software-engineer"
@@ -75,8 +76,13 @@ func extract(job aggregator.Job, byRole bool) PostingSignals {
 		}
 		return result
 	}
-	for clause := range responsibilityCandidates(text) {
-		result.HasResponsibilityCandidates = true
+	analysis := job.Analysis
+	if analysis == nil {
+		extracted := jobanalysis.Extract(text)
+		analysis = &extracted
+	}
+	result.HasResponsibilityCandidates = len(analysis.Duties) > 0
+	for _, clause := range analysis.Duties {
 		for _, theme := range responsibilityThemes {
 			if _, matched := result.Responsibilities[theme.key]; matched {
 				continue

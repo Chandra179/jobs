@@ -1,4 +1,5 @@
 import type { Feed } from "./feeds.ts"
+import type { JobAnalysis } from "../shared/job-analysis.ts"
 
 export type SQLValue = string | number | null
 export interface Statement {
@@ -43,6 +44,7 @@ export type Posting = {
   description?: string
   description_formatted?: string
   description_headings?: { text: string; level: number }[]
+  analysis?: JobAnalysis
   url: string
   apply_url?: string
   published_at?: string

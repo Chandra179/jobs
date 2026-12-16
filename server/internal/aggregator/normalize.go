@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"golang.org/x/net/html"
+
+	"github.com/Chandra179/jobs/server/internal/jobanalysis"
 )
 
 func finishJob(source, board string, job Job) (Job, bool) {
@@ -26,6 +28,12 @@ func finishJob(source, board string, job Job) (Job, bool) {
 	if board != "" {
 		job.ID = source + ":" + strings.ToLower(board) + ":" + job.SourceID
 	}
+	evidence := job.DescriptionSections
+	if evidence == "" {
+		evidence = job.Description
+	}
+	analysis := jobanalysis.Extract(evidence)
+	job.Analysis = &analysis
 	return job, true
 }
 
