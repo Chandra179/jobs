@@ -11,7 +11,7 @@ type record map[string]any
 
 type fields struct {
 	collection, id, title, company, location, description, url, applyURL string
-	published, expires, employment, tags                                 string
+	published, updated, expires, employment, tags                        string
 	descriptionHTML                                                      bool
 }
 
@@ -20,7 +20,7 @@ type fields struct {
 var jobFields = map[string]fields{
 	"jooble": {
 		collection: "jobs", id: "id", title: "title", company: "company", location: "location",
-		description: "snippet", descriptionHTML: true, url: "link", employment: "type",
+		description: "snippet", descriptionHTML: true, url: "link", employment: "type", updated: "updated",
 	},
 	"jobicy": {
 		collection: "jobs", id: "id", title: "jobTitle", company: "companyName",
@@ -50,7 +50,7 @@ var jobFields = map[string]fields{
 	"greenhouse": {
 		collection: "jobs", id: "id", title: "title", company: "company_name", location: "location.name",
 		description: "content", descriptionHTML: true, url: "absolute_url",
-		published: "first_published", expires: "application_deadline",
+		published: "first_published", updated: "updated_at", expires: "application_deadline",
 	},
 	"lever": {
 		id: "id", title: "text", location: "categories.location",
@@ -185,6 +185,7 @@ func normalizeRecord(source, board string, r record, defaults record) (Job, bool
 		URL:            r.text(f.url),
 		ApplyURL:       r.text(f.applyURL),
 		PublishedAt:    date(r.text(f.published)),
+		UpdatedAt:      date(r.text(f.updated)),
 		ExpiresAt:      date(r.text(f.expires)),
 		Tags:           r.list(f.tags),
 	}

@@ -22,7 +22,7 @@ type DailyRow struct {
 }
 
 // SummarizeSearch groups the current search matches and reuses their saved observations.
-func SummarizeSearch(ctx context.Context, db *sql.DB, jobs []*aggregator.Job) ([]DatedDailyRow, error) {
+func SummarizeSearch(ctx context.Context, db *sql.DB, jobs []*aggregator.Job, activityDays bool) ([]DatedDailyRow, error) {
 	ids := make([]string, 0, len(jobs))
 	for _, job := range jobs {
 		ids = append(ids, job.ID)
@@ -63,10 +63,14 @@ func SummarizeSearch(ctx context.Context, db *sql.DB, jobs []*aggregator.Job) ([
 		return nil, err
 	}
 	for _, job := range jobs {
-		if job.PublishedAt == nil {
+		date := job.PublishedAt
+		if activityDays {
+			date = job.ActivityAt()
+		}
+		if date == nil {
 			continue
 		}
-		day := job.PublishedAt.UTC().Format(time.DateOnly)
+		day := date.UTC().Format(time.DateOnly)
 		if days[day] == nil {
 			days[day] = &dailyPayload{SkillCounts: make(map[string]int), Responsibilities: make(map[string]responsibility)}
 		}

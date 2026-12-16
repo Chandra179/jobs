@@ -46,6 +46,11 @@ curl 'http://localhost:8080/jobs/search?q=software+engineer&candidate_experience
 - `posted_from` and `posted_to` are inclusive UTC dates in `YYYY-MM-DD` format.
   Either bound can be omitted. Jobs with unknown publication dates are excluded
   when a date filter is supplied.
+- `recency=24h`, `recency=week`, and `recency=month` filter by the latest
+  publication, creation, or update timestamp supplied by the source. The
+  24-hour window is rolling. The week starts Monday at 00:00 UTC, and the month
+  starts on the first at 00:00 UTC. A recency filter uses that same timestamp
+  to order equally relevant results and group recent-search insights.
 - `candidate_experience_months` returns jobs with an overall required minimum
   at or below the candidate's experience. `min_required_experience_months`
   returns jobs with an overall required minimum at or above the supplied value.

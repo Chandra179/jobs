@@ -17,6 +17,7 @@ export type Job = {
   description_headings?: { text: string; level: number }[]
   analysis?: JobAnalysis
   published_at?: string
+  updated_at?: string
   url: string
   apply_url?: string
   tags?: string[]

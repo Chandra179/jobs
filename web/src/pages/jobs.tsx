@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react"
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, Bookmark, BriefcaseBusiness, MapPin, Search,
+  ArrowLeft, ArrowRight, ArrowUpRight, Bookmark, BriefcaseBusiness, ChevronDown, MapPin, Search,
 } from "lucide-react"
 import { Link, useOutletContext, useSearchParams } from "react-router-dom"
 
@@ -15,8 +15,17 @@ import { jobPay } from "@/lib/job-salary"
 import { describeSearch, experienceOptions, locations, platformSelectionLabel, searchFilters, workplaceLabels } from "@/lib/job-search"
 import { platformName } from "../../shared/job-platforms"
 import { analysisVersion, extractJobAnalysis } from "../../shared/job-analysis-extractor"
+import { jobRecencyOptions } from "../../shared/job-recency"
 
 const pageSize = 10
+
+function newerUpdate(job: Job) {
+  if (job.updated_at && (!job.published_at || Date.parse(job.updated_at) > Date.parse(job.published_at))) return job.updated_at
+}
+
+function ListingDate({ date, label }: { date: string; label: "Posted" | "Updated" }) {
+  return <time dateTime={date} title={dateLabel(date, { dateStyle: "medium", timeStyle: "short" }) + " UTC"}>{label} {dateLabel(date)}</time>
+}
 
 function experienceLabel(months?: number) {
   if (months === undefined) return null
@@ -52,6 +61,7 @@ function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; togg
   const experience = experienceLabel(job.experience?.minimum_required_months)
   const workplace = job.workplace_type && workplaceLabels[job.workplace_type]
   const pay = jobPay(job)
+  const updated = newerUpdate(job)
   const descriptionText = job.description_formatted ?? job.description ?? ""
   const description = jobDescriptionBlocks(descriptionText, job.description_headings, job.description_formatted !== undefined)
   const analysis = job.analysis?.version === analysisVersion ? job.analysis : extractJobAnalysis(descriptionText)
@@ -114,7 +124,11 @@ function JobDetail({ job, saved, toggleSaved }: { job: Job; saved: boolean; togg
           <ul className="job-tags">{[...new Set(job.tags)].map((tag) => <li key={tag}>{tag}</li>)}</ul>
         </section>
       )}
-      {job.published_at && <p className="job-source">Posted {dateLabel(job.published_at)}</p>}
+      {(job.published_at || updated) && <p className="job-source">
+        {job.published_at && <ListingDate date={job.published_at} label="Posted" />}
+        {job.published_at && updated && " · "}
+        {updated && <ListingDate date={updated} label="Updated" />}
+      </p>}
     </>
   )
 }
@@ -180,6 +194,13 @@ function SearchForm({ filters, submit, catalog }: {
         : [...experienceOptions, ["candidate", `I have ${candidate} months`]])}
       {picker("location", "Location", locations)}
       {picker("source", "Platforms")}
+      <div className="select-control">
+        <select name="recency" aria-label="Posted or updated" defaultValue={values.get("recency") ?? ""}>
+          <option value="">Any date</option>
+          {jobRecencyOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+        <ChevronDown size={16} aria-hidden="true" />
+      </div>
       <button type="submit" className="primary-action search-submit">Search</button>
     </form>
   )
@@ -307,6 +328,8 @@ function JobResults({ results, footer }: { results: Job[]; footer?: ReactNode })
             const isSaved = savedIDs.has(job.id)
             const workplace = job.workplace_type && workplaceLabels[job.workplace_type]
             const meta = [workplace, experienceLabel(job.experience?.minimum_required_months)].filter(Boolean).join(" · ")
+            const updated = newerUpdate(job)
+            const date = updated ?? job.published_at
             return (
               <li key={job.id} className="job-row" data-active={selected.id === job.id}>
                 <button className="job-option" type="button" aria-pressed={selected.id === job.id} onClick={() => selectJob(job.id)} ref={selected.id === job.id ? selectedResult : null}>
@@ -315,7 +338,10 @@ function JobResults({ results, footer }: { results: Job[]; footer?: ReactNode })
                     <strong>{job.title}</strong>
                     <span>{[job.company || job.source, job.location].filter(Boolean).join(" · ")}</span>
                     {meta && <span className="job-row-meta">{meta}</span>}
-                    <span className="job-platform">via {platformName(job.source)}</span>
+                    <span className="job-row-source">
+                      <span className="job-platform">via {platformName(job.source)}</span>
+                      {date && <> · <ListingDate date={date} label={updated ? "Updated" : "Posted"} /></>}
+                    </span>
                   </span>
                 </button>
                 <button className="quiet-icon row-save" type="button" aria-label={(isSaved ? "Remove saved " : "Save ") + job.title} aria-pressed={isSaved} onClick={() => toggleSaved(job)}>

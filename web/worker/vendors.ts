@@ -9,12 +9,12 @@ export type VendorRecord = Record<string, unknown>
 type Fields = {
   collection?: string; id?: string; title: string; company?: string; location?: string
   employment?: string; description?: string; plain?: boolean; url?: string; apply?: string
-  published?: string; expires?: string; tags?: string
+  published?: string; updated?: string; expires?: string; tags?: string
 }
 
 const jsonFields: Partial<Record<Source, Fields>> = {
   jooble: { collection: "jobs", id: "id", title: "title", company: "company", location: "location",
-    employment: "type", description: "snippet", url: "link" },
+    employment: "type", description: "snippet", url: "link", updated: "updated" },
   jsearch: { collection: "jobs", id: "job_id", title: "job_title", company: "employer_name",
     employment: "job_employment_type", description: "job_description", plain: true, location: "job_location",
     url: "job_apply_link", apply: "job_apply_link", published: "job_posted_at_datetime_utc" },
@@ -25,7 +25,7 @@ const jsonFields: Partial<Record<Source, Fields>> = {
   remotive: { collection: "jobs", id: "id", title: "title", company: "company_name", location: "candidate_required_location", employment: "job_type", description: "description", url: "url", published: "publication_date", tags: "tags" },
   arbeitnow: { collection: "data", id: "slug", title: "title", company: "company_name", location: "location", employment: "job_types", description: "description", url: "url", published: "created_at", tags: "tags" },
   "remote-ok": { id: "id", title: "position", company: "company", location: "location", description: "description", url: "url", apply: "apply_url", published: "date", tags: "tags" },
-  greenhouse: { collection: "jobs", id: "id", title: "title", company: "company_name", location: "location.name", description: "content", url: "absolute_url", published: "first_published", expires: "application_deadline" },
+  greenhouse: { collection: "jobs", id: "id", title: "title", company: "company_name", location: "location.name", description: "content", url: "absolute_url", published: "first_published", updated: "updated_at", expires: "application_deadline" },
   lever: { id: "id", title: "text", location: "categories.location", employment: "categories.commitment", description: "descriptionPlain", plain: true, url: "hostedUrl", apply: "applyUrl", published: "createdAt" },
   ashby: { collection: "jobs", id: "id", title: "title", location: "location", employment: "employmentType", description: "descriptionPlain", plain: true, url: "jobUrl", apply: "applyUrl", published: "publishedAt" },
   smartrecruiters: { collection: "content", id: "id", title: "name", company: "company.name", location: "location.fullLocation", employment: "typeOfEmployment.label", url: "postingUrl", apply: "applyUrl", published: "releasedDate" },
@@ -38,7 +38,7 @@ const jsonFields: Partial<Record<Source, Fields>> = {
 }
 
 const rss: Fields = { id: "guid", title: "title", location: "region", employment: "type", description: "description", url: "link", published: "pubDate", expires: "expires_at" }
-const atom: Fields = { id: "id", title: "title", company: "author.name", description: "summary", published: "published" }
+const atom: Fields = { id: "id", title: "title", company: "author.name", description: "summary", published: "published", updated: "updated" }
 const remoteSources = new Set<Source>(["jobicy", "himalayas", "remotive", "remote-ok", "working-nomads", "we-work-remotely"])
 
 function fieldsFor(feed: Feed): Fields {
@@ -237,7 +237,6 @@ export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<R
     case "jooble":
       if (!/\bindonesia\b/i.test(location)) location = [location, "Indonesia"].filter(Boolean).join(", ")
       compensation = salary(row, undefined, undefined, undefined, undefined, "salary")
-      // Jooble supplies an update timestamp, not the original publication date.
       break
     case "jsearch":
       location ||= [row.job_city, row.job_state].map(text).filter(Boolean).join(", ")
@@ -301,7 +300,8 @@ export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<R
     description: content.description || undefined, apply_url: url(read(row, fields.apply)) || undefined,
     description_headings: content.headings.length ? content.headings : undefined,
     description_formatted: content.formatted,
-    published_at: time(read(row, fields.published)), expires_at: time(read(row, fields.expires)),
+    published_at: time(read(row, fields.published)), updated_at: time(read(row, fields.updated)),
+    expires_at: time(read(row, fields.expires)),
     eligible_countries: eligibleCountries.length ? eligibleCountries : undefined,
     tags: tags.length ? tags : undefined, salary: compensation,
     experience: extractExperience(identity.title, content.blocks, structured),

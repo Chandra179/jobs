@@ -12,6 +12,7 @@ type Job struct {
 	CompanyIndustry     string                `json:"-"`
 	CompanyDescription  string                `json:"-"`
 	PublishedAt         *time.Time            `json:"published_at,omitempty"`
+	UpdatedAt           *time.Time            `json:"updated_at,omitempty"`
 	ExpiresAt           *time.Time            `json:"expires_at,omitempty"`
 	Salary              *Salary               `json:"salary,omitempty"`
 	Experience          *Experience           `json:"experience,omitempty"`
@@ -31,6 +32,14 @@ type Job struct {
 	ApplyURL            string                `json:"apply_url,omitempty"`
 	EligibleCountries   []string              `json:"eligible_countries,omitempty"`
 	Tags                []string              `json:"tags,omitempty"`
+}
+
+// ActivityAt is the most recent publication or update reported by the source.
+func (job *Job) ActivityAt() *time.Time {
+	if job.UpdatedAt != nil && (job.PublishedAt == nil || job.UpdatedAt.After(*job.PublishedAt)) {
+		return job.UpdatedAt
+	}
+	return job.PublishedAt
 }
 
 type Experience struct {

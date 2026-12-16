@@ -89,7 +89,7 @@ func TestUpdateAndReadDaily(t *testing.T) {
 		t.Fatalf("unexpected market coverage: %s", all[0].Payload)
 	}
 	analyst.CompanyIndustry = ""
-	filtered, err := SummarizeSearch(ctx, db, []*aggregator.Job{&analyst})
+	filtered, err := SummarizeSearch(ctx, db, []*aggregator.Job{&analyst}, false)
 	if err != nil || len(filtered) != 1 || !strings.Contains(string(filtered[0].Payload), `"Software":1`) {
 		t.Fatalf("search did not reuse industry: %v %v", filtered, err)
 	}

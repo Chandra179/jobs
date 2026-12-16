@@ -2,6 +2,7 @@ import { marketReady } from "./market.ts"
 import { indexToken, searchTokens } from "./terms.ts"
 import { feeds } from "./feeds.ts"
 import { allJobsDaily, searchDaily } from "./insights.ts"
+import { jobRecencyOptions, recencyStart } from "../shared/job-recency.ts"
 import type { Database, SQLValue } from "./types.ts"
 import locations from "../../server/internal/jobs/locations.json" with { type: "json" }
 
@@ -17,6 +18,8 @@ function locationWords(sql: string) {
 }
 
 const staleAge = 24 * 60 * 60 * 1000
+const updatedMs = "round(unixepoch(json_extract(j.doc, '$.updated_at'), 'subsec') * 1000)"
+const activityMs = `coalesce(max(j.published_ms, ${updatedMs}), j.published_ms, ${updatedMs})`
 const experienceQuery = /(?:^|[\s,])(?:(with|requiring|requires|having)\s+)?(?:(at\s+least|minimum(?:\s+of)?)\s+)?([0-9]+(?:\.[0-9]{1,2})?)\s*(\+)?\s*(years?|yrs?|y|months?|mos?|exp(?:erience)?)\.?(?:\s*(\+))?(?:\s+(?:of\s+)?(?:(?:work|professional)\s+)?experience)?\s*$/i
 
 export class QueryError extends Error {}
@@ -83,8 +86,12 @@ function experienceFilters(params: URLSearchParams) {
   return { query, candidate, required }
 }
 
-function matchSearch(params: URLSearchParams, now: number) {
+function matchSearch(params: URLSearchParams, now: number, activityDays = false) {
   const { from, to } = dateBounds(params)
+  const period = params.get("recency") ?? ""
+  const recency = jobRecencyOptions.find(([id]) => id === period)?.[0]
+  if (period && !recency) throw new QueryError("recency must be 24h, week, or month")
+  const day = activityDays && recency ? `date(${activityMs} / 1000.0, 'unixepoch')` : "j.post_date"
   const { query, candidate, required } = experienceFilters(params)
   const company = text(params, "company", 100).trim().toLowerCase()
   const title = searchTokens(text(params, "role", 100)).map(indexToken)
@@ -136,8 +143,12 @@ function matchSearch(params: URLSearchParams, now: number) {
   })
   if (locationConditions.length) conditions.push("(" + locationConditions.join(" OR ") + ")")
   if (company) where("instr(j.company, ?) > 0", company)
-  if (from) where("j.post_date >= ?", from)
-  if (to) where("j.post_date <= ?", to)
+  if (from) where(day + " >= ?", from)
+  if (to) where(day + " <= ?", to)
+  if (recency) {
+    where(activityMs + " >= ?", recencyStart(recency, now))
+    where(activityMs + " <= ?", now)
+  }
   if (candidate !== undefined) where("j.minimum_months <= ?", candidate)
   if (required !== undefined) where("j.minimum_months >= ?", required)
   const experienceConditions = experiences.map(id => {
@@ -156,7 +167,7 @@ function matchSearch(params: URLSearchParams, now: number) {
     FROM jobs j JOIN feed_state f ON f.source = j.source
     ${fullText ? "JOIN job_search ON job_search.rowid = j.rowid" : ""}
     WHERE ${conditions.join(" AND ")}`
-  return { matched, values, terms, useRank, sources, candidate, required }
+  return { matched, values, terms, useRank, sources, candidate, required, day, sortDate: recency ? activityMs : "j.published_ms" }
 }
 
 type FeedState = { source: string; last_success: number; failed: number }
@@ -173,9 +184,9 @@ function sourceStatuses(states: FeedState[], selected: string[], now: number) {
 
 export async function search(db: Database, params: URLSearchParams, now = Date.now()) {
   const { page, pageSize, offset } = pageBounds(params, 20)
-  const { matched, values, terms, useRank, sources: selected, candidate, required } = matchSearch(params, now)
+  const { matched, values, terms, useRank, sources: selected, candidate, required, sortDate } = matchSearch(params, now)
   // Title phrase, title terms (including repeats), then distinct metadata
-  // terms. The same publication/ID tie-breaks apply to both sort modes.
+  // terms. Both sort modes break ties by the applicable date and posting ID.
   const rank = useRank ? `
     instr(' ' || j.title_terms || ' ', ?) > 0 DESC,
     (SELECT count(*) FROM json_each(?) term
@@ -189,7 +200,7 @@ export async function search(db: Database, params: URLSearchParams, now = Date.n
   } & FeedState>([
     db.prepare("SELECT source, last_success, failed FROM feed_state"),
     db.prepare("SELECT count(*) AS total " + matched).bind(...values),
-    db.prepare("SELECT json_remove(j.doc, '$.roleSignals', '$.company_description', '$.company_industry') AS doc " + matched + " ORDER BY " + rank + " j.published_ms DESC, j.id LIMIT ? OFFSET ?")
+    db.prepare("SELECT json_remove(j.doc, '$.roleSignals', '$.company_description', '$.company_industry') AS doc " + matched + " ORDER BY " + rank + sortDate + " DESC, j.id LIMIT ? OFFSET ?")
       .bind(...values, ...rankValues, pageSize, offset),
   ])
   const sources = sourceStatuses(states.results, selected, now)
@@ -214,10 +225,10 @@ async function recentSearchInsights(db: Database, params: URLSearchParams, now: 
   const searchParams = new URLSearchParams(params)
   searchParams.set("posted_from", from > earliest ? from : earliest)
   searchParams.set("posted_to", end)
-  const { matched, values, sources: selected } = matchSearch(searchParams, now)
+  const { matched, values, sources: selected, day } = matchSearch(searchParams, now, true)
   const [states, days] = await db.batch<FeedState & { post_date: string; payload: string }>([
     db.prepare("SELECT source, last_success, failed FROM feed_state"),
-    db.prepare(searchDaily(matched, await marketReady(db))).bind(...values),
+    db.prepare(searchDaily(matched, await marketReady(db), day)).bind(...values),
   ])
   const sources = sourceStatuses(states.results, selected, now)
   if (sources.every((item) => item.status === "unavailable")) {

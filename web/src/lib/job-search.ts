@@ -1,6 +1,7 @@
 import type { Workplace } from "@/api/jobs"
 import { trendDates } from "@/lib/job-display"
 import { platformName } from "../../shared/job-platforms"
+import { jobRecencyOptions } from "../../shared/job-recency"
 
 export const workplaceLabels: Record<Workplace, string> = { remote: "Remote", hybrid: "Hybrid", onsite: "On-site" }
 export const locations = [
@@ -33,6 +34,8 @@ export function searchFilters(params: URLSearchParams) {
   }
   const candidate = params.get("candidate_experience_months")?.trim()
   if (candidate) search.set("candidate_experience_months", candidate)
+  const recency = jobRecencyOptions.find(([id]) => id === params.get("recency"))
+  if (recency) search.set("recency", recency[0])
   return search
 }
 
@@ -53,7 +56,7 @@ export function describeSearch(params: URLSearchParams): RecentSearch | undefine
   const candidate = search.get("candidate_experience_months")
   const sources = search.getAll("source")
   const filters = [labels("location", locations), labels("workplace_type", Object.entries(workplaceLabels)),
-    labels("job_experience", experienceOptions), candidate && `I have ${candidate} months`,
+    labels("job_experience", experienceOptions), candidate && `I have ${candidate} months`, labels("recency", jobRecencyOptions),
     sources.length && platformSelectionLabel(sources)].filter(Boolean).join(" · ")
   const id = new URLSearchParams(search)
   if (id.has("q")) id.set("q", title.toLowerCase())

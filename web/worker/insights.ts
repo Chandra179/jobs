@@ -78,10 +78,10 @@ ON CONFLICT(search_key, post_date) DO UPDATE SET
   payload = excluded.payload, updated_at = excluded.updated_at
 WHERE job_insights_daily.payload <> excluded.payload`
 
-export function searchDaily(matched: string, ready: boolean) {
+export function searchDaily(matched: string, ready: boolean, day: string) {
   return `
 WITH population AS MATERIALIZED (
-  SELECT j.id, j.input_hash, j.post_date AS day, j.observation ${matched}
+  SELECT j.id, j.input_hash, ${day} AS day, j.observation ${matched}
 ), relevant AS (SELECT * FROM population), ${dailyRollups}, ${marketRollups(ready)}
 SELECT day AS post_date, json_patch(${dailyPayload}, json_object(${marketFields})) AS payload
 ${joinedDays} LEFT JOIN functions USING(day) LEFT JOIN industries USING(day) ORDER BY day DESC`

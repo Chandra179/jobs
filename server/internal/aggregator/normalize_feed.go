@@ -17,6 +17,7 @@ func normalizeFeed(source string, format client.Format, body []byte) ([]Job, err
 				Summary   string `xml:"summary"`
 				Author    string `xml:"author>name"`
 				Published string `xml:"published"`
+				Updated   string `xml:"updated"`
 				Links     []struct {
 					Rel  string `xml:"rel,attr"`
 					Href string `xml:"href,attr"`
@@ -33,6 +34,7 @@ func normalizeFeed(source string, format client.Format, body []byte) ([]Job, err
 				Title:       entry.Title,
 				Company:     strings.TrimSpace(entry.Author),
 				PublishedAt: date(strings.TrimSpace(entry.Published)),
+				UpdatedAt:   date(strings.TrimSpace(entry.Updated)),
 			}
 			var experienceText string
 			job.Description, experienceText = descriptions(entry.Summary)

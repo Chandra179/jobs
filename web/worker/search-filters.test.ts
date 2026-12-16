@@ -206,6 +206,43 @@ test("filters jobs by posting experience and location before pagination", async 
   }
 })
 
+test("recency uses the latest source timestamp before counting, sorting, and paging", async () => {
+  using sqlite = new DatabaseSync(":memory:")
+  migrate(sqlite)
+  const now = Date.parse("2026-04-15T12:00:00Z")
+  sqlite.prepare("UPDATE feed_state SET last_success = ?").run(now)
+  const insert = sqlite.prepare(`INSERT INTO jobs (id,source,input_hash,doc,post_date,published_ms,title_terms,metadata_terms,description_terms)
+    VALUES (?, 'greenhouse', '', ?, ?, ?, '', '', '')`)
+  for (const [id, published_at, updated_at] of [
+    ["refreshed", "2026-03-01T18:00:00Z", "2026-04-15T11:00:00Z"],
+    ["update-only", null, "2026-04-15T10:00:00Z"],
+    ["exact-24h", "2026-04-14T12:00:00Z"],
+    ["before-24h", "2026-04-14T11:59:59.999Z", "2026-04-10T12:00:00Z"],
+    ["monday", "2026-04-13T00:00:00Z"],
+    ["sunday", "2026-04-12T23:59:59Z"],
+    ["month-start", "2026-04-01T00:00:00Z"],
+    ["last-month", "2026-03-31T23:59:59Z"],
+    ["future", "2026-04-15T12:00:00.001Z"],
+    ["unknown", null],
+  ] as const) {
+    insert.run(id, JSON.stringify({ id, published_at, updated_at }), published_at?.slice(0, 10) ?? null, published_at ? Date.parse(published_at) : null)
+  }
+  const db = adapter(sqlite)
+  const getJobs = async (query: string) => (await (await search(db, new URLSearchParams(query), now)).json())
+  const ids = (result: { jobs: { id: string }[] }) => result.jobs.map(job => job.id)
+  assert.deepEqual(ids(await getJobs("recency=24h")), ["refreshed", "update-only", "exact-24h"])
+  assert.deepEqual(ids(await getJobs("recency=week")), ["refreshed", "update-only", "exact-24h", "before-24h", "monday"])
+  assert.deepEqual(ids(await getJobs("recency=month")), ["refreshed", "update-only", "exact-24h", "before-24h", "monday", "sunday", "month-start"])
+  assert.deepEqual(ids(await getJobs("recency=24h&posted_from=2026-04-01")), ["exact-24h"])
+  const lastPage = await getJobs("recency=24h&page_size=1&page=3")
+  assert.equal(lastPage.pagination.total, 3)
+  assert.deepEqual(ids(lastPage), ["exact-24h"])
+  await assert.rejects(getJobs("recency=year"), /recency/)
+  const recent = await (await insights(db, new URLSearchParams("search_key=search&recency=24h&posted_from=2026-04-01"), now)).json()
+  assert.deepEqual(recent.days.map((day: { post_date: string; payload: { total_posts: number } }) =>
+    [day.post_date, day.payload.total_posts]), [["2026-04-15", 2], ["2026-04-14", 1]])
+})
+
 test("search insights aggregate every matching posting and reuse saved signals", async () => {
   const sqlite = new DatabaseSync(":memory:")
   try {
@@ -338,6 +375,7 @@ test("Jooble only posts once per hour and serves the cached Indonesian listings 
   assert.equal(result.jobs[0].location, "Jakarta, Indonesia")
   assert.equal(result.jobs[0].description, "Build Go services")
   assert.equal(result.jobs[0].published_at, undefined)
+  assert.equal(result.jobs[0].updated_at, "2026-12-11T00:00:00Z")
   assert.equal(vendor.mock.callCount(), 1)
   limited = true
   await assert.rejects(run(60), /HTTP 429/)

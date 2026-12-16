@@ -14,6 +14,7 @@ type searchRequest struct {
 	Company       string     `form:"company" binding:"max=100"`
 	Query         string     `form:"q" binding:"max=200"`
 	Sort          string     `form:"sort" binding:"omitempty,oneof=relevance newest"`
+	Recency       string     `form:"recency" binding:"omitempty,oneof=24h week month"`
 	WorkplaceType string     `form:"workplace_type" binding:"omitempty,oneof=remote hybrid onsite"`
 	Location      string     `form:"location" binding:"max=32"`
 	JobExperience string     `form:"job_experience" binding:"omitempty,oneof=internship none over-2 over-4 over-6"`

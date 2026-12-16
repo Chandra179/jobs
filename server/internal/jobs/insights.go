@@ -88,7 +88,8 @@ func (d *dependencies) handleSearchInsights(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	end := time.Now().UTC().Truncate(24 * time.Hour)
+	now := time.Now().UTC()
+	end := now.Truncate(24 * time.Hour)
 	if request.PostedTo != nil {
 		end = *request.PostedTo
 	}
@@ -118,12 +119,13 @@ func (d *dependencies) handleSearchInsights(c *gin.Context) {
 		return
 	}
 
-	matches := matchingJobs(snapshot.Jobs, request)
+	activityDays := request.Recency != ""
+	matches := matchingJobs(snapshot.Jobs, request, now, activityDays)
 	jobs := make([]*aggregator.Job, 0, len(matches))
 	for _, match := range matches {
 		jobs = append(jobs, match.job)
 	}
-	days, err := processor.SummarizeSearch(ctx, d.db, jobs)
+	days, err := processor.SummarizeSearch(ctx, d.db, jobs, activityDays)
 	if err != nil {
 		if ctx.Err() == nil {
 			_ = c.Error(err)

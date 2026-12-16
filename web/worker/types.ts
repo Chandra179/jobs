@@ -48,6 +48,7 @@ export type Posting = {
   url: string
   apply_url?: string
   published_at?: string
+  updated_at?: string
   expires_at?: string
   tags?: string[]
   eligible_countries?: string[]

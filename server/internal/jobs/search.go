@@ -27,7 +27,7 @@ func (d *dependencies) search(ctx context.Context, request searchRequest) (searc
 		return result, err
 	}
 
-	matches := matchingJobs(snapshot.Jobs, request)
+	matches := matchingJobs(snapshot.Jobs, request, time.Now(), false)
 	relevance := len(searchTokens(request.Query)) > 0 && request.Sort != "newest"
 	slices.SortFunc(matches, func(a, b searchMatch) int {
 		if relevance {
@@ -35,7 +35,7 @@ func (d *dependencies) search(ctx context.Context, request searchRequest) (searc
 				return order
 			}
 		}
-		return compareJobs(a.job, b.job)
+		return compareJobs(a, b)
 	})
 
 	result.Pagination.Total = len(matches)
@@ -56,14 +56,31 @@ func (d *dependencies) search(ctx context.Context, request searchRequest) (searc
 type searchMatch struct {
 	job  *aggregator.Job
 	rank keywordRank
+	date *time.Time
 }
 
-func matchingJobs(jobs []aggregator.Job, request searchRequest) []searchMatch {
+func recencyStart(period string, now time.Time) time.Time {
+	now = now.UTC()
+	switch period {
+	case "24h":
+		return now.Add(-24 * time.Hour)
+	case "week":
+		daysSinceMonday := (int(now.Weekday()) + 6) % 7
+		return now.Truncate(24*time.Hour).AddDate(0, 0, -daysSinceMonday)
+	case "month":
+		return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	default:
+		return time.Time{}
+	}
+}
+
+func matchingJobs(jobs []aggregator.Job, request searchRequest, now time.Time, activityDays bool) []searchMatch {
 	terms := searchTokens(request.Query)
 	roleTerms := searchTokens(request.Role)
 	company := strings.ToLower(strings.TrimSpace(request.Company))
 	experience := request.experienceFilter
 	location, filterLocation := locationFilters[request.Location]
+	recentSince := recencyStart(request.Recency, now)
 	var postedBefore *time.Time
 	if request.PostedTo != nil {
 		nextDay := request.PostedTo.AddDate(0, 0, 1)
@@ -72,7 +89,17 @@ func matchingJobs(jobs []aggregator.Job, request searchRequest) []searchMatch {
 	matches := make([]searchMatch, 0, len(jobs))
 	for i := range jobs {
 		job := &jobs[i]
-		if !matchesDate(job.PublishedAt, request.PostedFrom, postedBefore) || !experience.matches(job.Experience) {
+		sortDate, filterDate := job.PublishedAt, job.PublishedAt
+		if !recentSince.IsZero() {
+			sortDate = job.ActivityAt()
+			if sortDate == nil || sortDate.Before(recentSince) || sortDate.After(now) {
+				continue
+			}
+			if activityDays {
+				filterDate = sortDate
+			}
+		}
+		if !matchesDate(filterDate, request.PostedFrom, postedBefore) || !experience.matches(job.Experience) {
 			continue
 		}
 		if !matchesJobExperience(request.JobExperience, job) || (filterLocation && !location.matches(job)) {
@@ -92,11 +119,11 @@ func matchingJobs(jobs []aggregator.Job, request searchRequest) []searchMatch {
 			continue
 		}
 		if len(terms) == 0 {
-			matches = append(matches, searchMatch{job: job})
+			matches = append(matches, searchMatch{job: job, date: sortDate})
 			continue
 		}
 		if rank, ok := rankKeywords(job, title, terms); ok {
-			matches = append(matches, searchMatch{job: job, rank: rank})
+			matches = append(matches, searchMatch{job: job, rank: rank, date: sortDate})
 		}
 	}
 	return matches
@@ -111,16 +138,16 @@ func matchesDate(published, from, before *time.Time) bool {
 		(before == nil || published.Before(*before))
 }
 
-func compareJobs(a, b *aggregator.Job) int {
+func compareJobs(a, b searchMatch) int {
 	switch {
-	case a.PublishedAt == nil && b.PublishedAt != nil:
+	case a.date == nil && b.date != nil:
 		return 1
-	case a.PublishedAt != nil && b.PublishedAt == nil:
+	case a.date != nil && b.date == nil:
 		return -1
-	case a.PublishedAt != nil && b.PublishedAt != nil:
-		if order := b.PublishedAt.Compare(*a.PublishedAt); order != 0 {
+	case a.date != nil && b.date != nil:
+		if order := b.date.Compare(*a.date); order != 0 {
 			return order
 		}
 	}
-	return cmp.Compare(a.ID, b.ID)
+	return cmp.Compare(a.job.ID, b.job.ID)
 }
