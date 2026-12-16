@@ -101,6 +101,8 @@ type dailyPayload struct {
 	Roles                             map[string]*roleSummary   `json:"roles,omitempty"`
 	SkillCounts                       map[string]int            `json:"skill_counts"`
 	Responsibilities                  map[string]responsibility `json:"responsibilities"`
+	RequiredQualifications            map[string]responsibility `json:"required_qualifications,omitempty"`
+	PreferredQualifications           map[string]responsibility `json:"preferred_qualifications,omitempty"`
 	TotalPosts                        int                       `json:"total_posts"`
 	PostsWithDescription              int                       `json:"posts_with_description"`
 	PostsWithResponsibilityCandidates int                       `json:"posts_with_responsibility_candidates"`
@@ -310,14 +312,24 @@ func (data *dailyPayload) add(id string, item observation) {
 	for _, skill := range item.Skills {
 		data.SkillCounts[skill]++
 	}
-	for theme, excerpt := range item.Responsibilities {
-		stat := data.Responsibilities[theme]
+	data.Responsibilities = addThemes(data.Responsibilities, item.Responsibilities, id, item.SourceURL)
+	data.RequiredQualifications = addThemes(data.RequiredQualifications, item.RequiredQualifications, id, item.SourceURL)
+	data.PreferredQualifications = addThemes(data.PreferredQualifications, item.PreferredQualifications, id, item.SourceURL)
+}
+
+func addThemes(themes map[string]responsibility, quotes map[string]string, id, sourceURL string) map[string]responsibility {
+	if themes == nil && len(quotes) > 0 {
+		themes = make(map[string]responsibility)
+	}
+	for theme, excerpt := range quotes {
+		stat := themes[theme]
 		stat.Posts++
 		if len(stat.Examples) < examplesPerTheme {
-			stat.Examples = append(stat.Examples, example{PostingID: id, Excerpt: excerpt, SourceURL: item.SourceURL})
+			stat.Examples = append(stat.Examples, example{PostingID: id, Excerpt: excerpt, SourceURL: sourceURL})
 		}
-		data.Responsibilities[theme] = stat
+		themes[theme] = stat
 	}
+	return themes
 }
 
 // ReadDaily returns the exact JSON payloads persisted for a search key.

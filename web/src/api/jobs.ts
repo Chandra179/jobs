@@ -32,6 +32,7 @@ export type SearchResult = {
 }
 
 export type InsightExample = { posting_id: string; excerpt: string; source_url: string }
+export type InsightThemes = Record<string, { posts: number; examples: InsightExample[] }>
 
 export type RoleSummary = { posts: number; analyzed: number; skill_counts: Record<string, number> }
 
@@ -48,7 +49,9 @@ export type InsightsResult = {
       posts_with_description?: number
       posts_matching_tracked_themes: number
       skill_counts: Record<string, number>
-      responsibilities: Record<string, { posts: number; examples: InsightExample[] }>
+      responsibilities: InsightThemes
+      required_qualifications?: InsightThemes
+      preferred_qualifications?: InsightThemes
     }
   }[]
 }

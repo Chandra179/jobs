@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react"
 import { ArrowRight, ArrowUpRight, CalendarDays, ChevronDown } from "lucide-react"
 import { Link, useLocation, useOutletContext } from "react-router-dom"
 
-import type { InsightsResult, RoleSummary } from "@/api/jobs"
+import type { InsightsResult, InsightThemes, RoleSummary } from "@/api/jobs"
 import { useApiQuery } from "@/api/use-api-query"
 import type { Workspace } from "@/components/app-shell"
 import { InsightsViewPicker } from "@/components/insights-view-picker"
 import { RequestStatus } from "@/components/request-status"
-import { dateLabel, skillLabel, sourceLink, themeLabels, trendDates } from "@/lib/job-display"
+import { dateLabel, qualificationLabel, skillLabel, sourceLink, themeLabels, trendDates } from "@/lib/job-display"
 import { insightPeriods, insightsParams, type InsightPeriod } from "@/lib/job-search"
 
 export function HomePage() {
@@ -114,8 +114,8 @@ function InsightsDashboard({ latest, dates, period, dateRange, rows, showDetails
   const analyzed = days.reduce((sum, day) => sum + (day.posts_with_description ?? 0), 0)
   const focusDate = dateLabel(selectedDate)
   const selectedIndex = dates.indexOf(selectedDate)
-  const responsibilities = Object.entries(selected?.responsibilities ?? {})
-    .sort(([keyA, a], [keyB, b]) => b.posts - a.posts || keyA.localeCompare(keyB))
+  const hasThemes = [selected?.responsibilities, selected?.required_qualifications, selected?.preferred_qualifications]
+    .some((themes) => themes && Object.keys(themes).length > 0)
 
   useEffect(() => {
     const viewport = chartViewport.current
@@ -215,33 +215,53 @@ function InsightsDashboard({ latest, dates, period, dateRange, rows, showDetails
         <div className="panel-heading">
           <div>
             <h2 id="responsibilities-title">Common responsibilities</h2>
-            <p>{focusDate} · {responsibilities.length ? "Open a theme to read its source examples." : "Selected chart date"}</p>
+            <p>{focusDate}{hasThemes && " · Open a theme to read its source quotes."}</p>
           </div>
         </div>
-        {responsibilities.length > 0 ? (
-          <div className="theme-list" key={selectedDate}>
-            {responsibilities.map(([key, item]) => (
-              <details className="theme-row" key={key}>
-                <summary>
-                  <span>{themeLabels[key] ?? key.replaceAll("-", " ")}</span>
-                  <strong>{item.posts} {item.posts === 1 ? "post" : "posts"}</strong>
-                  <ChevronDown size={16} className="theme-chevron" aria-hidden="true" />
-                </summary>
-                {item.examples.map((example) => {
-                  const source = sourceLink(example.source_url)
-                  return (
-                    <div className="source-example" key={example.posting_id}>
-                      <blockquote>{example.excerpt}</blockquote>
-                      {source && <a href={source} target="_blank" rel="noreferrer">View source <ArrowUpRight size={14} /></a>}
-                    </div>
-                  )
-                })}
-              </details>
-            ))}
+        {selected ? (
+          <div key={selectedDate}>
+            <ThemeList themes={selected.responsibilities} label={(key) => themeLabels[key] ?? key.replaceAll("-", " ")}
+              empty={selected.posts_with_description ? "No tracked responsibilities found on this date." : "Responsibility analysis is unavailable for these postings."} />
+            <section className="qualification-themes" aria-labelledby="required-qualifications-title">
+              <h3 id="required-qualifications-title">Common required qualifications</h3>
+              <ThemeList themes={selected.required_qualifications} label={qualificationLabel} empty="No tracked required qualifications found on this date." />
+            </section>
+            <section className="qualification-themes" aria-labelledby="preferred-qualifications-title">
+              <h3 id="preferred-qualifications-title">Common preferred qualifications</h3>
+              <ThemeList themes={selected.preferred_qualifications} label={qualificationLabel} empty="No tracked preferred qualifications found on this date." />
+            </section>
           </div>
-        ) : <p className="panel-empty">{!selected ? "No matching postings on this date." : selected.posts_with_description ? "No tracked responsibilities found on this date." : "Responsibility analysis is unavailable for these postings."}</p>}
+        ) : <p className="panel-empty">No matching postings on this date.</p>}
       </section>}
     </>
+  )
+}
+
+function ThemeList({ themes, label, empty }: { themes?: InsightThemes; label: (key: string) => string; empty: string }) {
+  const rows = Object.entries(themes ?? {}).sort(([keyA, a], [keyB, b]) => b.posts - a.posts || label(keyA).localeCompare(label(keyB)))
+  if (!rows.length) return <p className="panel-empty">{empty}</p>
+
+  return (
+    <div className="theme-list">
+      {rows.map(([key, item]) => (
+        <details className="theme-row" key={key}>
+          <summary>
+            <span>{label(key)}</span>
+            <strong>{item.posts} {item.posts === 1 ? "post" : "posts"}</strong>
+            <ChevronDown size={16} className="theme-chevron" aria-hidden="true" />
+          </summary>
+          {item.examples.map((example) => {
+            const source = sourceLink(example.source_url)
+            return (
+              <div className="source-example" key={example.posting_id}>
+                <blockquote>{example.excerpt}</blockquote>
+                {source && <a href={source} target="_blank" rel="noreferrer">View source <ArrowUpRight size={14} /></a>}
+              </div>
+            )
+          })}
+        </details>
+      ))}
+    </div>
   )
 }
 

@@ -6,10 +6,12 @@ import (
 	"unicode/utf8"
 )
 
-var responsibilityThemes = []struct {
+type themePattern struct {
 	pattern *regexp.Regexp
 	key     string
-}{
+}
+
+var responsibilityThemes = []themePattern{
 	{
 		regexp.MustCompile(`(?i)\b(?:design\w*|build\w*|develop\w*|maintain\w*|operat(?:e|es|ed|ing)|implement\w*|(?:weiter)?entwickl\w*|konzeption|bereitstell\w*)\b.{0,120}\b(?:apis?|services?|micro[- ]?services?|applications?|backend systems?|anwendungen|softwarelösungen)\b`),
 		"build-and-operate-services",
@@ -26,6 +28,24 @@ var responsibilityThemes = []struct {
 		regexp.MustCompile(`(?i)\b(?:mentor\w*|coach\w*|guide\w*|anleit\w*)\b.{0,60}\b(?:engineers?|teammates?|team members?|colleagues?|entwickler\w*|kolleg\w*)\b`),
 		"mentor-and-lead-engineers",
 	},
+}
+
+func themeQuotes(clauses []string, themes []themePattern) map[string]string {
+	var quotes map[string]string
+	for _, clause := range clauses {
+		for _, theme := range themes {
+			if _, matched := quotes[theme.key]; matched {
+				continue
+			}
+			if span := theme.pattern.FindStringIndex(clause); span != nil {
+				if quotes == nil {
+					quotes = make(map[string]string)
+				}
+				quotes[theme.key] = excerpt(clause, span[0])
+			}
+		}
+	}
+	return quotes
 }
 
 func excerpt(clause string, matchStart int) string {

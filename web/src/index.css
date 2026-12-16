@@ -371,6 +371,10 @@
 .skill-track span { display: block; height: 100%; min-width: 3px; border-radius: inherit; background: #649574; }
 .panel-empty { margin-top: 17px; color: var(--muted-ink); font-size: .85rem; }
 .responsibilities-panel { margin-top: 18px; padding: 21px 23px 9px; }
+.qualification-themes { margin-top: 15px; padding: 13px 0 4px; border-top: 1px solid var(--line); }
+.qualification-themes h3 { font-size: .93rem; font-weight: 800; }
+.qualification-themes .theme-list, .qualification-themes .panel-empty { margin-top: 8px; }
+.qualification-themes .theme-row:first-child { border-top: 0; }
 .theme-list { margin-top: 15px; }
 .theme-row { border-top: 1px solid var(--line); }
 .theme-row summary { display: grid; min-height: 46px; cursor: pointer; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 6px 0; list-style: none; font-size: .84rem; font-weight: 750; }

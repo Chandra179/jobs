@@ -30,24 +30,32 @@ const dailyRollups = `daily AS (
   FROM relevant, json_each(observation, '$.skills') GROUP BY day, skill
 ), skill_objects AS (
   SELECT day, json_group_object(skill, posts) AS skills FROM skill_counts GROUP BY day
+), theme_groups(kind, path) AS (
+  VALUES ('responsibilities', '$.responsibilities'),
+    ('required_qualifications', '$.required_qualifications'),
+    ('preferred_qualifications', '$.preferred_qualifications')
 ), mentions AS (
-  SELECT day, relevant.id, key AS theme, value AS excerpt,
+  SELECT day, kind, relevant.id, key AS theme, value AS excerpt,
     json_extract(observation, '$.source_url') AS source_url,
-    row_number() OVER (PARTITION BY day, key ORDER BY relevant.id) AS position
-  FROM relevant, json_each(observation, '$.responsibilities')
+    row_number() OVER (PARTITION BY day, kind, key ORDER BY relevant.id) AS position
+  FROM relevant CROSS JOIN theme_groups, json_each(observation, theme_groups.path)
 ), theme_counts AS (
-  SELECT day, theme, count(*) AS posts,
+  SELECT day, kind, theme, count(*) AS posts,
     json_group_array(json_object('posting_id', id, 'excerpt', excerpt, 'source_url', source_url)
       ORDER BY id) FILTER (WHERE position <= 2) AS examples
-  FROM mentions GROUP BY day, theme
+  FROM mentions GROUP BY day, kind, theme
+), theme_group_objects AS (
+  SELECT day, kind, json_group_object(theme, json_object('posts', posts, 'examples', json(examples))) AS group_themes
+  FROM theme_counts GROUP BY day, kind
 ), theme_objects AS (
-  SELECT day, json_group_object(theme, json_object('posts', posts, 'examples', json(examples))) AS themes
-  FROM theme_counts GROUP BY day
+  SELECT day, json_group_object(kind, json(group_themes)) AS themes FROM theme_group_objects GROUP BY day
 )`
 
 const dailyPayload = `json_object(
   'skill_counts', json(coalesce(skills, '{}')),
-  'responsibilities', json(coalesce(themes, '{}')),
+  'responsibilities', json(coalesce(json_extract(themes, '$.responsibilities'), '{}')),
+  'required_qualifications', json(coalesce(json_extract(themes, '$.required_qualifications'), '{}')),
+  'preferred_qualifications', json(coalesce(json_extract(themes, '$.preferred_qualifications'), '{}')),
   'total_posts', total, 'posts_with_description', descriptions,
   'posts_with_responsibility_candidates', candidates, 'posts_matching_tracked_themes', matches
 )`

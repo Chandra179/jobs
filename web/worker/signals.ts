@@ -1,4 +1,5 @@
 import { descriptionBlocks } from "../shared/description-markup.ts"
+import qualificationThemes from "../../server/internal/processor/qualification-themes.json" with { type: "json" }
 import { extractJobAnalysis } from "../shared/job-analysis-extractor.ts"
 import type { Posting } from "./types.ts"
 
@@ -31,24 +32,35 @@ const themes: [string, RegExp][] = [
   ["mentor-and-lead-engineers", /\b(?:mentor\w*|coach\w*|guide\w*|anleit\w*)\b.{0,60}\b(?:engineers?|teammates?|team members?|colleagues?|entwickler\w*|kolleg\w*)\b/i],
 ]
 
-export function observe(posting: Posting, blocks: string) {
-  const text = blocks.includes("<") || blocks.includes("&lt;") ? descriptionBlocks(blocks) : blocks
-  const analysis = posting.analysis ?? extractJobAnalysis(text)
-  const responsibilities: Record<string, string> = {}
-  for (const clause of analysis.duties) {
-    for (const [key, pattern] of themes) {
-      if (responsibilities[key]) continue
+const qualifications: [string, RegExp][] = [
+  ...skills,
+  ...qualificationThemes.map(([key, , pattern]): [string, RegExp] => [key, new RegExp(pattern, "iu")]),
+]
+
+function themeQuotes(clauses: string[], patterns: [string, RegExp][]) {
+  const quotes: Record<string, string> = {}
+  for (const clause of clauses) {
+    for (const [key, pattern] of patterns) {
+      if (quotes[key]) continue
       const match = pattern.exec(clause)
-      if (match) responsibilities[key] = Array.from(clause).length <= 280
+      if (match) quotes[key] = Array.from(clause).length <= 280
         ? clause : Array.from(clause.slice(match.index)).slice(0, 280).join("").trim()
     }
   }
+  return quotes
+}
+
+export function observe(posting: Posting, blocks: string) {
+  const text = blocks.includes("<") || blocks.includes("&lt;") ? descriptionBlocks(blocks) : blocks
+  const analysis = posting.analysis ?? extractJobAnalysis(text)
   return {
     source_url: posting.url,
     has_description: text.trim() !== "",
     has_responsibility_candidates: analysis.duties.length > 0,
     legacy_software_engineer: /\b(?:software engineers?|swe)\b/i.test(posting.title?.split(" @ ")[0] ?? ""),
     skills: skills.filter(([, pattern]) => pattern.test(text)).map(([key]) => key),
-    responsibilities,
+    responsibilities: themeQuotes(analysis.duties, themes),
+    required_qualifications: themeQuotes(analysis.required_qualifications, qualifications),
+    preferred_qualifications: themeQuotes(analysis.preferred_qualifications, qualifications),
   }
 }

@@ -27,11 +27,13 @@ test("reprocesses saved and inactive postings and includes every title in search
       " VALUES (?, 'greenhouse', ?, 'original', ?, '2026-12-11', '', '', '')",
   )
   const description = "💻 What You'll Do\nDesign web applications.\n" +
-    "What You'll Bring\nExperience with SQL.\nNice to have\nReact experience."
+    "What You'll Bring\nExperience with SQL.\nWrite SQL queries.\nNice to have\nReact experience."
   for (const [id, title, active] of [
     ["a", "Frontend Developer", 1], ["b", "Software Engineer", 1], ["c", "Design Lead", 0],
   ] as const) {
-    insert.run(id, active, JSON.stringify({id, title, description, source: "greenhouse", url: "https://example.org/" + id}))
+    const previousAnalysis = {version: 1, duties: [], required_qualifications: [], preferred_qualifications: []}
+    const text = id === "b" ? description + "\nFamiliarity with SQL is a plus." : description
+    insert.run(id, active, JSON.stringify({id, title, description: text, analysis: previousAnalysis, source: "greenhouse", url: "https://example.org/" + id}))
   }
   const db = adapter(sqlite)
   assert.equal(await backfillJobAnalysis(db, now, 2), 2)
@@ -44,12 +46,27 @@ test("reprocesses saved and inactive postings and includes every title in search
 
   const results = await (await search(db, new URLSearchParams("source=greenhouse"), now)).json()
   assert.equal(results.jobs.length, 2)
-  assert.deepEqual(results.jobs[0].analysis.required_qualifications, ["Experience with SQL."])
+  assert.deepEqual(results.jobs[0].analysis.required_qualifications, ["Experience with SQL.", "Write SQL queries."])
   assert.deepEqual(results.jobs[0].analysis.preferred_qualifications, ["React experience."])
   const recent = await (await insights(db, new URLSearchParams("search_key=search&source=greenhouse"), now)).json()
-  assert.equal(recent.days[0].payload.responsibilities["build-and-operate-services"].posts, 2)
+  const { responsibilities, required_qualifications, preferred_qualifications } = recent.days[0].payload
+  assert.equal(responsibilities["build-and-operate-services"].posts, 2)
+  assert.deepEqual(required_qualifications, {
+    sql: {
+      posts: 2,
+      examples: ["a", "b"].map(id => ({
+        posting_id: id, excerpt: "Experience with SQL.", source_url: "https://example.org/" + id,
+      })),
+    },
+  })
+  assert.equal(preferred_qualifications.react.posts, 2)
+  assert.deepEqual(preferred_qualifications.sql, {
+    posts: 1,
+    examples: [{ posting_id: "b", excerpt: "Familiarity with SQL is a plus.", source_url: "https://example.org/b" }],
+  })
   const legacy = await (await insights(db, new URLSearchParams("search_key=software-engineer"), now)).json()
   assert.equal(legacy.days[0].payload.total_posts, 1)
+  assert.equal(legacy.days[0].payload.required_qualifications.sql.posts, 1)
 })
 
 function adapter(sqlite: DatabaseSync): Database {

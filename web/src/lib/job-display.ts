@@ -1,3 +1,5 @@
+import qualificationThemes from "../../../server/internal/processor/qualification-themes.json"
+
 const skillLabels: Record<string, string> = {
   aws: "AWS", azure: "Azure", "c#": "C#", "c++": "C++", docker: "Docker", go: "Go",
   "google-cloud": "Google Cloud", java: "Java", javascript: "JavaScript", kafka: "Kafka",
@@ -14,6 +16,12 @@ export const themeLabels: Record<string, string> = {
 
 export function skillLabel(key: string) {
   return skillLabels[key] ?? key
+}
+
+const qualificationLabels = new Map(qualificationThemes.map(([key, label]) => [key, label]))
+
+export function qualificationLabel(key: string) {
+  return qualificationLabels.get(key) ?? skillLabel(key)
 }
 
 export function dateLabel(date: string, options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }) {

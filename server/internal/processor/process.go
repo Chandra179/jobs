@@ -41,12 +41,14 @@ var skillPatterns = []struct {
 
 type PostingSignals struct {
 	Responsibilities            map[string]string `json:"responsibilities,omitempty"`
+	RequiredQualifications      map[string]string `json:"required_qualifications,omitempty"`
+	PreferredQualifications     map[string]string `json:"preferred_qualifications,omitempty"`
 	Skills                      []string          `json:"skills,omitempty"`
 	HasDescription              bool              `json:"has_description"`
 	HasResponsibilityCandidates bool              `json:"has_responsibility_candidates"`
 }
 
-// Process extracts distinct skill mentions and one source excerpt per responsibility theme.
+// Process extracts skill mentions and source excerpts for duties and qualifications.
 func Process(job aggregator.Job) PostingSignals {
 	return extract(job, false)
 }
@@ -82,18 +84,8 @@ func extract(job aggregator.Job, byRole bool) PostingSignals {
 		analysis = &extracted
 	}
 	result.HasResponsibilityCandidates = len(analysis.Duties) > 0
-	for _, clause := range analysis.Duties {
-		for _, theme := range responsibilityThemes {
-			if _, matched := result.Responsibilities[theme.key]; matched {
-				continue
-			}
-			if span := theme.pattern.FindStringIndex(clause); span != nil {
-				if result.Responsibilities == nil {
-					result.Responsibilities = make(map[string]string)
-				}
-				result.Responsibilities[theme.key] = excerpt(clause, span[0])
-			}
-		}
-	}
+	result.Responsibilities = themeQuotes(analysis.Duties, responsibilityThemes)
+	result.RequiredQualifications = themeQuotes(analysis.RequiredQualifications, qualificationThemes)
+	result.PreferredQualifications = themeQuotes(analysis.PreferredQualifications, qualificationThemes)
 	return result
 }
