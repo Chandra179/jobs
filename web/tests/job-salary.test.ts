@@ -7,12 +7,22 @@ test("formats structured ranges and bounds without guessing a currency or period
   const title = "Backend Engineer"
   const salary = { min: 120000, max: 150000, currency: "USD", period: "annual" }
   assert.deepEqual(jobPay({ title, salary, description: "Salary: USD 90,000" }), {
-    value: "USD 120,000–150,000 / year",
+    value: "$120,000–$150,000 / year",
     note: "From the source salary field",
   })
-  assert.equal(jobPay({ title, salary: { max: 150000 } })?.value, "Up to 150,000")
-  assert.equal(jobPay({ title, salary: { min: 22.5, period: "per hour" } })?.value, "From 22.5 / hour")
+  assert.equal(jobPay({ title, salary: { max: 150000, currency: "eur" } })?.value, "Up to €150,000")
+  assert.equal(jobPay({ title, salary: { max: 150000, currency: "€" } })?.value, "Up to €150,000")
+  assert.equal(jobPay({ title, salary: { min: 22.5, period: "per hour", currency: "CAD" } })?.value, "From CA$22.5 / hour")
+  assert.equal(jobPay({ title, salary: { min: 115000, max: 160000 } })?.value, "115,000–160,000 · Currency unspecified")
+  assert.equal(jobPay({ title, salary: { min: 115000, currency: "XXX" } })?.value, "From 115,000 · Currency unspecified")
   assert.equal(jobPay({ title, salary: { ...salary, text: "Rp 10 juta" } })?.value, "Rp 10 juta")
+})
+
+test("uses the supplied currency for numeric salary text and preserves existing symbols", () => {
+  const title = "Frontend Engineer"
+  assert.equal(jobPay({ title, salary: { text: "From 70,000", currency: "GBP" } })?.value, "From £70,000")
+  assert.equal(jobPay({ title, salary: { text: "115,000–160,000" } })?.value, "115,000–160,000 · Currency unspecified")
+  assert.equal(jobPay({ title, salary: { text: "€70,000–€80,000" } })?.value, "€70,000–€80,000")
 })
 
 test("shows quoted salary and negotiation from explicit pay text", () => {
@@ -23,6 +33,7 @@ test("shows quoted salary and negotiation from explicit pay text", () => {
   })
   assert.equal(jobPay({ title, description_formatted: "## Salary Expectation\n• Up to 50,000,000 VND gross per month" })?.value, "Up to 50,000,000 VND gross per month")
   assert.equal(jobPay({ title, description: "<h3>Salary</h3><p>Open to negotiation</p>" })?.value, "Open to negotiation")
+  assert.equal(jobPay({ title, description: "Salary: 115,000–160,000" })?.value, "115,000–160,000 · Currency unspecified")
   assert.deepEqual(jobPay({ title: "[$5000] Full-stack Engineer" }), {
     value: "$5000",
     note: "From the job title",

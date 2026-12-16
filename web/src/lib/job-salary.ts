@@ -2,6 +2,7 @@ import type { Job } from "../api/jobs"
 import { descriptionBlocks, hasDescriptionMarkup } from "../../shared/description-markup.ts"
 
 const amountFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 })
+const currencyUnspecified = " · Currency unspecified"
 const periods: Record<string, string> = {
   hour: "hour", hourly: "hour", week: "week", weekly: "week", fortnightly: "fortnight",
   month: "month", monthly: "month", year: "year", yearly: "year", annual: "year",
@@ -18,6 +19,8 @@ const quotedAmount = new RegExp(
   String.raw`^(?:(?:up\s*to|from|starting\s+at|at\s+least)\s+)?${amount}(?:\s*(?:[–—~−-]|\bto\b)\s*${amount})?\s*\+?(?:\s+(?:gross|net))?(?:${interval})?(?:\s+(?:gross|net))?\.?$`,
   "iu",
 )
+const currencyInQuote = new RegExp(currency, "iu")
+const currencyMarker = new RegExp(`^${currency}$`, "iu")
 const titleAmountMarker = new RegExp(currency + String.raw`|\d\s*(?:tr|triệu|juta|萬|万|元)\b`, "iu")
 const zeroAmount = new RegExp(String.raw`^(?:${currency}\s*)?0+(?:[.,]0+)?(?:\s*${currency})?(?:${interval})?$`, "iu")
 
@@ -41,7 +44,8 @@ function descriptionPay(description: string) {
     const value = quotedPay(line.slice(label[0].length) || lines[index + 1] || "")
     if (value) {
       const period = label.groups?.period?.trim()
-      quotes.add(period ? value + " " + period : value)
+      const quote = period ? value + " " + period : value
+      quotes.add(quotedAmount.test(value) && !currencyInQuote.test(value) ? quote + currencyUnspecified : quote)
     }
   }
   // Several labeled amounts can describe different locations or roles.
@@ -51,23 +55,38 @@ function descriptionPay(description: string) {
 export type JobPay = { value: string; note: string }
 
 export function jobPay(job: Pick<Job, "salary" | "title" | "description" | "description_formatted">): JobPay | undefined {
+  const marker = job.salary?.currency?.trim()
+  const code = marker?.toUpperCase()
+  // XXX is the ISO code for an amount without a currency.
+  const suppliedCurrency = code && code !== "XXX" && /^[A-Z]{3}$/u.test(code) ? code : undefined
+  const currencyFormat = suppliedCurrency && new Intl.NumberFormat("en-US", {
+    style: "currency", currency: suppliedCurrency, minimumFractionDigits: 0, maximumFractionDigits: 6,
+  })
+  const symbol = !currencyFormat && marker && currencyMarker.test(marker) ? marker : ""
   const text = job.salary?.text?.trim()
   if (text && !noPay.test(text) && !zeroAmount.test(text)) {
-    return { value: text, note: "From the source salary field" }
+    let value = text
+    if (quotedAmount.test(text) && !currencyInQuote.test(text)) {
+      const prefix = currencyFormat ? currencyFormat.formatToParts(0)
+        .filter((part) => part.type === "currency" || part.type === "literal")
+        .map((part) => part.value).join("") : symbol
+      value = prefix ? text.replace(/\d/u, (digit) => prefix + digit) : text + currencyUnspecified
+    }
+    return { value, note: "From the source salary field" }
   }
 
   const min = job.salary?.min
   const max = job.salary?.max
-  const lower = typeof min === "number" && Number.isFinite(min) && min > 0 ? amountFormat.format(min) : ""
-  const upper = typeof max === "number" && Number.isFinite(max) && max > 0 ? amountFormat.format(max) : ""
+  const format = currencyFormat || amountFormat
+  const lower = typeof min === "number" && Number.isFinite(min) && min > 0 ? symbol + format.format(min) : ""
+  const upper = typeof max === "number" && Number.isFinite(max) && max > 0 ? symbol + format.format(max) : ""
   if (lower || upper) {
-    const code = job.salary?.currency?.trim()
     const range = lower && upper ? (min === max ? lower : lower + "–" + upper) : lower || upper
     const bound = lower && upper ? "" : lower ? "From " : "Up to "
     const period = job.salary?.period?.trim().toLowerCase().replace(/^per[ -]+/u, "")
     const unit = period && Object.hasOwn(periods, period) ? periods[period] : period
-    const value = bound + [code, range].filter(Boolean).join(" ")
-    return { value: unit ? value + " / " + unit : value, note: "From the source salary field" }
+    const value = bound + range + (unit ? " / " + unit : "")
+    return { value: suppliedCurrency || symbol ? value : value + currencyUnspecified, note: "From the source salary field" }
   }
 
   const description = descriptionPay(job.description_formatted || job.description || "")
