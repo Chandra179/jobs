@@ -403,8 +403,10 @@
   font-weight: 700;
   line-height: 1.3;
 }
-.theme-button:is(:hover, [aria-pressed="true"]) { background: #f0f5f0; color: var(--forest); }
-.theme-button[aria-pressed="true"] { font-weight: 800; }
+@media (hover: hover) {
+  .theme-button[aria-pressed="false"]:hover { background: var(--desk); }
+}
+.theme-button[aria-pressed="true"] { background: #f0f5f0; color: var(--forest); font-weight: 800; }
 .theme-count { color: var(--muted-ink); font-size: .81rem; font-variant-numeric: tabular-nums; }
 .theme-excerpts { min-width: 0; }
 .theme-excerpts .panel-empty { margin: 7px 0 0; }
