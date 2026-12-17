@@ -5,11 +5,25 @@ import { Tabs } from "radix-ui"
 import type { InsightExample, InsightThemes, InsightsResult } from "@/api/jobs"
 import { qualificationLabel, sourceLink, themeLabels } from "@/lib/job-display"
 
-const categories = [
-  { field: "responsibilities", title: "Responsibilities", label: (key: string) => themeLabels[key] ?? key.replaceAll("-", " ") },
-  { field: "required_qualifications", title: "Required qualifications", label: qualificationLabel },
-  { field: "preferred_qualifications", title: "Preferred qualifications", label: qualificationLabel },
+const tabs = [
+  {
+    id: "responsibilities",
+    title: "Responsibilities",
+    label: (key: string) => themeLabels[key] ?? key.replaceAll("-", " "),
+    groups: [{ field: "responsibilities", heading: undefined, empty: "No tracked responsibilities found on this date." }],
+  },
+  {
+    id: "qualifications",
+    title: "Qualifications",
+    label: qualificationLabel,
+    groups: [
+      { field: "required_qualifications", heading: "Required", empty: "No tracked required qualifications found on this date." },
+      { field: "preferred_qualifications", heading: "Preferred", empty: "No tracked preferred qualifications found on this date." },
+    ],
+  },
 ] as const
+
+type ThemeGroup = { field: string; heading?: string; empty: string; themes?: InsightThemes }
 
 const narrowLayout = "(max-width: 680px)"
 
@@ -29,7 +43,7 @@ export function JobPostingInsights({ date, dateLabel, posting }: {
   posting?: InsightsResult["days"][number]["payload"]
 }) {
   const headingId = useId()
-  const [selection, setSelection] = useState<Partial<Record<(typeof categories)[number]["field"], { date: string; key: string }>>>({})
+  const [selection, setSelection] = useState<Partial<Record<(typeof tabs)[number]["id"], { date: string; key: string }>>>({})
 
   return (
     <section className="insights-panel posting-insights-panel" aria-labelledby={headingId}>
@@ -41,20 +55,23 @@ export function JobPostingInsights({ date, dateLabel, posting }: {
       </div>
       <Tabs.Root defaultValue="responsibilities">
         <Tabs.List className="posting-insights-tabs" aria-label="Job posting themes">
-          {categories.map(({ field, title }) => <Tabs.Trigger key={field} value={field}>{title}</Tabs.Trigger>)}
+          {tabs.map(({ id, title }) => <Tabs.Trigger key={id} value={id}>{title}</Tabs.Trigger>)}
         </Tabs.List>
-        {categories.map(({ field, title, label }) => {
-          const saved = selection[field]
-          const empty = !posting
-            ? "No matching postings on this date."
-            : field === "responsibilities" && !posting.posts_with_description
-              ? "Responsibility analysis is unavailable for these postings."
-              : "No tracked " + title.toLowerCase() + " found on this date."
+        {tabs.map(({ id, label, groups }) => {
+          const saved = selection[id]
           return (
-            <Tabs.Content key={field} value={field}>
-              <ThemeList themes={posting?.[field]} label={label} empty={empty}
-                selectedKey={saved?.date === date ? saved.key : undefined}
-                onSelect={(key) => setSelection((current) => ({ ...current, [field]: { date, key } }))} />
+            <Tabs.Content key={id} value={id}>
+              {posting ? (
+                <ThemeList groups={groups.map((group) => ({
+                  ...group,
+                  themes: posting[group.field],
+                  empty: group.field === "responsibilities" && !posting.posts_with_description
+                    ? "Responsibility analysis is unavailable for these postings."
+                    : group.empty,
+                }))} label={label}
+                  selectedKey={saved?.date === date ? saved.key : undefined}
+                  onSelect={(key) => setSelection((current) => ({ ...current, [id]: { date, key } }))} />
+              ) : <p className="panel-empty">No matching postings on this date.</p>}
             </Tabs.Content>
           )
         })}
@@ -63,39 +80,50 @@ export function JobPostingInsights({ date, dateLabel, posting }: {
   )
 }
 
-function ThemeList({ themes, label, empty, selectedKey, onSelect }: {
-  themes?: InsightThemes
+function ThemeList({ groups, label, selectedKey, onSelect }: {
+  groups: ThemeGroup[]
   label: (key: string) => string
-  empty: string
   selectedKey?: string
   onSelect: (key: string) => void
 }) {
   const excerptsId = useId()
   const inline = useSyncExternalStore(subscribeToLayout, hasInlineExcerpts)
-  const rows = Object.entries(themes ?? {}).sort(([keyA, a], [keyB, b]) => b.posts - a.posts || label(keyA).localeCompare(label(keyB)))
-  const current = rows.find(([key]) => key === selectedKey) ?? rows[0]
-  if (!current) return <p className="panel-empty">{empty}</p>
+  const sections = groups.map(({ field, heading, empty, themes }) => ({
+    field, heading, empty,
+    rows: Object.entries(themes ?? {})
+      .map(([key, item]) => ({ ...item, id: field + ":" + key, name: label(key) }))
+      .sort((a, b) => b.posts - a.posts || a.name.localeCompare(b.name)),
+  }))
+  const rows = sections.flatMap((section) => section.rows)
+  const current = rows.find(({ id }) => id === selectedKey) ?? rows[0]
 
-  const excerpts = <SourceExcerpts id={excerptsId} examples={current[1].examples ?? []} />
+  const excerpts = current && <SourceExcerpts id={excerptsId} examples={current.examples ?? []} />
 
   return (
     <div className="posting-insights-layout">
       <div>
-        <div className="theme-heading" aria-hidden="true"><span>Theme</span><span>Posts</span></div>
-        <ul className="theme-list">
-          {rows.map(([key, { posts }]) => {
-            const active = key === current[0]
-            return (
-              <li key={key}>
-                <button type="button" className="theme-button" aria-pressed={active} aria-controls={excerptsId}
-                  aria-label={label(key) + ", " + posts + (posts === 1 ? " post" : " posts")} onClick={() => onSelect(key)}>
-                  <span>{label(key)}</span><span className="theme-count">{posts}</span>
-                </button>
-                {inline && active && excerpts}
-              </li>
-            )
-          })}
-        </ul>
+        {current && <div className="theme-heading" aria-hidden="true"><span>Theme</span><span>Posts</span></div>}
+        {sections.map(({ field, heading, empty, rows }) => (
+          <div className="theme-group" key={field}>
+            {heading && <h3>{heading}</h3>}
+            {rows.length ? (
+              <ul className="theme-list" aria-label={heading}>
+                {rows.map(({ id, name, posts }) => {
+                  const active = id === current?.id
+                  return (
+                    <li key={id}>
+                      <button type="button" className="theme-button" aria-pressed={active} aria-controls={excerptsId}
+                        aria-label={name + ", " + posts + (posts === 1 ? " post" : " posts")} onClick={() => onSelect(id)}>
+                        <span>{name}</span><span className="theme-count">{posts}</span>
+                      </button>
+                      {inline && active && excerpts}
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : <p className="panel-empty">{empty}</p>}
+          </div>
+        ))}
       </div>
       {!inline && excerpts}
     </div>
