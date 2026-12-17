@@ -410,9 +410,8 @@
 .theme-count { color: var(--muted-ink); font-size: .81rem; font-variant-numeric: tabular-nums; }
 .theme-excerpts { min-width: 0; }
 .theme-excerpts .panel-empty { margin: 7px 0 0; }
-.source-excerpts { margin: 0; padding: 7px 0 0 18px; list-style: disc; }
+.source-excerpts { margin: 0; padding: 7px 0 0; list-style: none; }
 .source-excerpts li + li { margin-top: 12px; }
-.source-excerpts li::marker { color: var(--forest); }
 .source-excerpts blockquote { max-width: 58ch; margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
 .source-excerpts a { display: inline-flex; min-height: 28px; align-items: center; gap: 5px; color: var(--forest); font-size: .75rem; font-weight: 750; }
 .source-excerpts a:hover { text-decoration: underline; text-underline-offset: 3px; }

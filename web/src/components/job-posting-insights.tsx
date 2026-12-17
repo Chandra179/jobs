@@ -134,7 +134,7 @@ function SourceExcerpts({ id, examples }: { id: string; examples: InsightExample
   return (
     <section className="theme-excerpts" id={id} aria-label="Source excerpts" aria-live="polite">
       {examples.length ? (
-        <ul className="source-excerpts">
+        <ul className="source-excerpts" role="list">
           {examples.map((example) => {
             const source = sourceLink(example.source_url)
             return (
