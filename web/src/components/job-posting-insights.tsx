@@ -105,7 +105,7 @@ function ThemeList({ groups, label, selectedKey, onSelect }: {
         {current && <div className="theme-heading" aria-hidden="true"><span>Theme</span><span>Posts</span></div>}
         {sections.map(({ field, heading, empty, rows }) => (
           <div className="theme-group" key={field}>
-            {heading && <h3>{heading}</h3>}
+            {heading && field !== "required_qualifications" && <h3>{heading}</h3>}
             {rows.length ? (
               <ul className="theme-list" aria-label={heading}>
                 {rows.map(({ id, name, posts }) => {
