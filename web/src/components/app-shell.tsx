@@ -50,7 +50,7 @@ function Sidebar({ browseUrl }: { browseUrl: string }) {
     <aside className="workspace-sidebar" data-collapsed={collapsed}>
       <div className="sidebar-header">
         <NavLink className="wordmark" to="/" aria-label="Jobs home">
-          <img src={`${import.meta.env.BASE_URL}favicon.svg`} width={36} height={36} alt="" />
+          <img src={`${import.meta.env.BASE_URL}jobs-check.svg`} width={36} height={36} alt="" />
           Jobs
         </NavLink>
         <button type="button" className="sidebar-toggle" aria-controls="workspace-nav"
