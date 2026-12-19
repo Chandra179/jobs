@@ -216,6 +216,8 @@ make web-typecheck
 make web-build
 ```
 
+See [VPS deployment and D1 migration](deploy/README.md) for the SQLite service and cutover procedure.
+
 ### Cloudflare Workers and D1
 
 The Worker serves the React app and handles `/api/jobs/search` and

@@ -1,0 +1,17 @@
+**
+!web
+web/**
+!web/package.json
+!web/package-lock.json
+!web/worker
+!web/shared
+!deploy
+deploy/**
+!deploy/*.mjs
+!server
+server/**
+!server/internal
+server/internal/**
+!server/internal/processor
+!server/internal/jobs
+!server/internal/jobanalysis

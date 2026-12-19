@@ -5,7 +5,7 @@ import { test } from "node:test"
 
 import { backfillMarket, classify, marketVersion } from "./market.ts"
 import { backfillJobAnalysis } from "./job-analysis-backfill.ts"
-import { jsearch, listPlatforms, scheduledFeed } from "./feeds.ts"
+import { indonesiaCron, jsearch, listPlatforms, refreshCron, scheduledFeed } from "./feeds.ts"
 import { refreshFeed } from "./refresh.ts"
 import { insights, QueryError, search } from "./routes.ts"
 import { indexTerms } from "./terms.ts"
@@ -84,10 +84,9 @@ test("Fungsi.id refresh uses public MCP and preserves the last batch on tool err
   migrate(sqlite)
   const db = adapter(sqlite)
   const now = Date.parse("2026-12-12T01:01:00Z")
-  const config = JSON.parse(readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8"))
-  const feed = scheduledFeed(config.triggers.crons[1], now)
+  const feed = scheduledFeed(indonesiaCron, now)
   assert.equal(feed?.source, "fungsi-id")
-  assert.equal(scheduledFeed(config.triggers.crons[0], now)?.source, "greenhouse")
+  assert.equal(scheduledFeed(refreshCron, now)?.source, "greenhouse")
   const methods: string[] = []
   let broken = false
   const mcp: typeof fetch = async (url, init) => {
@@ -347,7 +346,7 @@ test("Jooble only posts once per hour and serves the cached Indonesian listings 
   const env = { DB: db, ASSETS: { fetch: async () => new Response() }, OPENWEBNINJA_API_KEY: "other-key" }
   const enabled = { ...env, JOOBLE_API_KEY: "sample/key" }
   const now = Date.parse("2026-12-12T01:07:00Z")
-  const cron = JSON.parse(readFileSync(new URL("../../wrangler.jsonc", import.meta.url), "utf8")).triggers.crons[1]
+  const cron = indonesiaCron
   const catalog = new Request("https://example.org/api/jobs/sources")
   assert.doesNotMatch(await (await worker.fetch(catalog, env)).text(), /jooble/)
   assert.match(await (await worker.fetch(catalog, enabled)).text(), /Jooble Indonesia/)

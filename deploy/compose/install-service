@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+# The shared deploy runner visits every checkout, including before migration.
+if [ ! -f "$HOME/.config/jobs/runtime.env" ]; then
+  echo "Jobs VPS deployment is inactive (no runtime.env)."
+  exit 0
+fi
+test -s "$HOME/.local/share/jobs/jobs.db"
+podman build --ignorefile deploy/compose/ignore -f deploy/compose/Containerfile -t localhost/jobs-api:latest .
+install -Dm644 deploy/compose/jobs-api.service "$HOME/.config/systemd/user/jobs-api.service"
+systemctl --user daemon-reload
+systemctl --user enable jobs-api.service
+systemctl --user restart jobs-api.service
+curl -fsS --retry 12 --retry-delay 2 --retry-connrefused http://127.0.0.1:8300/ready

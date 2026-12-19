@@ -13,12 +13,17 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.12.0'
+          node-version: '22.x'
           cache: npm
           cache-dependency-path: web/package-lock.json
 
       - name: Install frontend dependencies
         run: npm ci --prefix web
+
+      - name: Test VPS SQLite import and API
+        run: |
+          python3 deploy/test-import.py
+          node --experimental-strip-types --test deploy/*.test.mjs
 
       - name: Frontend lint
         run: npm run lint --prefix web
