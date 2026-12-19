@@ -13,7 +13,8 @@ systemctl --user daemon-reload
 systemctl --user enable jobs-api.service
 systemctl --user restart jobs-api.service
 # A fresh service returns 503 until the first feed has committed.
-curl -fsS --max-time 5 --retry 60 --retry-delay 2 --retry-connrefused http://127.0.0.1:8300/ready
+curl -fsS --max-time 5 --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:8300/ready
 status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8300/api/jobs/sources)
 test "$status" = 403
 echo "Jobs SQLite is ready and anonymous API access is blocked."
+python3 deploy/check-api.py
