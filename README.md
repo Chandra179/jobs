@@ -289,6 +289,16 @@ The Worker serves the app and API at `https://jobs.chan179.com`. The
 `chan179.com` zone must be active in the Cloudflare account deploying the
 Worker. Cloudflare manages the custom domain's DNS record and TLS certificate.
 
+##### Cloudflare Workers Builds
+
+In [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages), open the existing `jobs` Worker and select **Settings → Builds**.
+Connect `Chandra179/jobs` or edit its existing connection. Use the repository root, production branch `main`, build command `make web-install` and deploy command `make cf-deploy`.
+GitHub Actions runs checks independently. Workers Builds starts on push without waiting for those checks.
+
+Keep the existing D1 binding. Apply any required schema migrations separately before deploying code that depends on them. Pause automatic deployments during the [SQLite cutover](deploy/README.md).
+
+##### Manual setup for a new environment
+
 Authenticate with Wrangler, create a D1 database named `jobs`, and replace
 the placeholder `database_id` in `wrangler.jsonc` with its ID. Apply the D1
 migration before deploying. Leave `VITE_API_BASE_URL` unset or set it to
