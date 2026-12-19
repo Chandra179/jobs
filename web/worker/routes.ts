@@ -1,3 +1,5 @@
+import { intelligence } from "./intelligence.ts"
+import roles from "../../server/internal/processor/roles.json" with { type: "json" }
 import { marketReady } from "./market.ts"
 import { indexToken, searchTokens } from "./terms.ts"
 import { feeds } from "./feeds.ts"
@@ -245,6 +247,14 @@ async function recentSearchInsights(db: Database, params: URLSearchParams, now: 
 export async function insights(db: Database, params: URLSearchParams, now = Date.now()) {
   const search_key = text(params, "search_key", 64)
   if (!search_key) throw new QueryError("search_key is required")
+  if (search_key === "intelligence") {
+    const role = text(params, "role", 64)
+    const weeks = Number(params.get("weeks"))
+    if (!role || !roles.some(([name]) => name === role) || ![4, 8, 12].includes(weeks)) {
+      throw new QueryError("Select a tracked role and a 4, 8 or 12 week period.")
+    }
+    return Response.json(await intelligence(db, role, weeks, now))
+  }
   if (search_key === "search") return recentSearchInsights(db, params, now)
   if (search_key !== "software-engineer" && search_key !== "all") throw new QueryError("unknown job insights search key")
   const { from, to } = dateBounds(params)

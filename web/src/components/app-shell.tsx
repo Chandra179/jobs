@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { BarChart3, Bookmark, PanelLeft, Search } from "lucide-react"
+import { TrendingUp, BarChart3, Bookmark, PanelLeft, Search } from "lucide-react"
 import { NavLink, Outlet, useLocation } from "react-router-dom"
 
 import type { Job } from "@/api/jobs"
@@ -8,6 +8,7 @@ import type { InsightPeriod } from "@/lib/job-search"
 
 const navigation = [
   { label: "Market insights", to: "/", icon: BarChart3 },
+  { label: "Intelligence", to: "/intelligence", icon: TrendingUp },
   { label: "Browse jobs", to: "/jobs", icon: Search },
   { label: "Saved jobs", to: "/saved", icon: Bookmark },
 ]

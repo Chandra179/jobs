@@ -7,6 +7,7 @@ export function openStore(path) {
   const prepare = (sql, values = []) => ({
     bind: (...args) => prepare(sql, args),
     first: async () => sqlite.prepare(sql).get(...values) ?? null,
+    iterate: () => sqlite.prepare(sql).iterate(...values),
     all: async () => ({ results: sqlite.prepare(sql).all(...values) }),
     run: async () => sqlite.prepare(sql).run(...values),
     execute: () => ({ results: sqlite.prepare(sql).all(...values) }),

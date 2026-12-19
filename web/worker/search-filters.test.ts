@@ -566,3 +566,39 @@ test("backfill preserves structured experience and repairs preferred minimums in
   assert.equal(rows[1].minimum_months, 18)
   assert.deepEqual(JSON.parse(String(rows[1].observation)).experience, { one: "Employer minimum of 18 months" })
 })
+
+test("intelligence compares complete UTC windows, counts distinct pairs and excludes unclear levels", async () => {
+  using sqlite = new DatabaseSync(":memory:")
+  migrate(sqlite)
+  const db = adapter(sqlite)
+  const now = Date.parse("2026-12-01T10:00:00Z")
+  const insert = sqlite.prepare(`INSERT INTO jobs (id, source, input_hash, doc, post_date, title_terms, metadata_terms, description_terms)
+    VALUES (?, 'greenhouse', 'hash', ?, ?, '', '', '')`)
+  for (const [title, date, description] of [
+    ["Senior Software Engineer", "2026-11-30", "Requirements: Python, Python, SQL. Responsibilities: Review code."],
+    ["Junior Software Engineer", "2026-11-03", "Build APIs with Python."],
+    ["Software Engineer", "2026-11-30", "SQL"],
+    ["Mid-level Software Engineer", "2026-11-02", "Review pull requests."],
+    ["Staff Software Engineer", "2026-12-01", "Go language"],
+    ["Data Analyst", "2026-11-05", "SQL and Python"],
+  ]) {
+    insert.run(title, JSON.stringify({ title, description, id: title, source: "greenhouse", url: "https://example.org" }), date)
+  }
+  await backfillJobAnalysis(db, now)
+  await backfillMarket(db)
+  const get = (weeks: string) => insights(db, new URLSearchParams({search_key:"intelligence", role:"Software Engineer",weeks}), now)
+  await assert.rejects(get("7"), QueryError)
+  const result = await (await get("4")).json()
+  assert.equal(result.current.posts, 3)
+  assert.equal(result.previous.posts, 1)
+  assert.equal(result.previous.duties["code-review"], 1)
+  assert.equal(result.current.skills.python, 2)
+  assert.deepEqual(result.weekly.map((w: {posts:number})=>w.posts),[1,0,0,2])
+  assert.equal(result.levels.Senior.posts, 1)
+  assert.equal(result.levels.Junior.posts, 1)
+  assert.equal(result.levels["Mid-level"].posts, 0)
+  assert.equal(result.pairs.python.sql, 1)
+  assert.equal(result.pairs.sql.python, 1)
+  assert.deepEqual(result.quality,{observed:3,duties:2,qualifications:1,matched:2})
+  assert.equal((await (await get("8")).json()).current.posts,4)
+})

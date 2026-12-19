@@ -108,3 +108,19 @@ with duties. Only phrases occurring in at least two postings are eligible.
 Use the example posting IDs to review candidates before editing
 server/internal/processor/responsibility-themes.json. The report runs
 separately from API requests and never changes production rules.
+
+## Market intelligence
+
+Open /intelligence or query the existing insights endpoint with
+search_key=intelligence, role=Software%20Engineer and weeks=4, 8 or 12.
+The VPS reads saved role classifications for dated postings, including
+historical listings. The window ends yesterday UTC. Reports are cached
+for up to five minutes, with at most twelve entries per SQLite connection.
+
+Skill pairs count distinct postings mentioning both skills. The denominator
+is postings mentioning the selected skill. Seniority uses explicit title
+markers and excludes unknown or conflicting levels. Emerging skills rank
+by first-to-last weekly change in posting share. Missing weeks have no
+value. Duties compare shares among descriptions analyzed in each of two
+equal windows. The history may be incomplete during backfills or early in
+collection. Coverage measures the presence of extracted fields, not accuracy.

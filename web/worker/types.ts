@@ -5,6 +5,7 @@ export type SQLValue = string | number | null
 export interface Statement {
   bind(...values: SQLValue[]): Statement
   first<T>(): Promise<T | null>
+  iterate?<T>(): Iterable<T>
   all<T>(): Promise<{ results: T[] }>
   run(): Promise<unknown>
 }
