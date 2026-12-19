@@ -38,6 +38,25 @@ podman build --ignorefile deploy/compose/ignore -f deploy/compose/Containerfile 
    during the switch. Keep the current D1 commit for rollback. Run Wrangler
    authenticated to the Jobs account. Build the frontend before deploying.
 
+## Start fresh without D1
+
+Use this path instead of the copy steps when preserving the historical listings
+is unnecessary. It leaves the old database untouched. Run the preparation
+checks, set JOBS_REFRESH=on in the private runtime file and run:
+
+```sh
+python3 deploy/init-sqlite.py "$HOME/.local/share/jobs/jobs.db"
+deploy/compose/install-service
+```
+
+Initialization refuses to overwrite an existing database. On empty startup the
+service tries public feeds in sequence until one provides active listings.
+Scheduled refreshes fill the remaining sources. Keep optional vendor keys off
+until the old scheduler stops, respecting vendor cooldowns. Verify authenticated
+search, sources and insights, then follow the switch and backup steps below
+starting at step 4. Replace the production build trigger's deployment command
+with the Wrangler deploy command alone before deploying the edge configuration.
+
 ## Copy and switch
 
 1. Run `node deploy/stage.mjs pause` then

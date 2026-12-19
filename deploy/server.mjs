@@ -1,6 +1,7 @@
 import { createServer } from "node:http"
 import worker from "../web/worker/index.ts"
 import { refreshCron, indonesiaCron } from "../web/worker/feeds.ts"
+import { seedIfEmpty } from "./bootstrap.mjs"
 import { openStore } from "./sqlite.mjs"
 import { api, cronFor } from "./api.mjs"
 
@@ -20,7 +21,10 @@ function tick() {
   if (cron) pending = pending.then(() => worker.scheduled({ cron, scheduledTime }, env))
     .catch(error => console.error("Feed refresh failed", scheduledTime, error.name))
 }
-if (process.env.JOBS_REFRESH === "on") tick()
+if (process.env.JOBS_REFRESH === "on") {
+  pending = seedIfEmpty(DB).catch(error => console.error("Initial refresh failed", error.name))
+  tick()
+}
 
 process.on("SIGTERM", async () => {
   clearTimeout(timer)

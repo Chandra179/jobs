@@ -113,3 +113,26 @@ test("market repair drains full batches and stops after the last partial batch",
   assert.equal(await run(9), 0)
   assert.equal(await run(66), 1)
 })
+
+test("fresh startup tries the next public feed and preserves populated stores", async t => {
+  const { seedIfEmpty } = await import("./bootstrap.mjs")
+  const dir = mkdtempSync(tmpdir() + "/jobs-seed-")
+  t.after(() => rmSync(dir, { recursive: true }))
+  const path = dir + "/db"
+  const sqlite = new DatabaseSync(path)
+  sqlite.exec(readFileSync(new URL("../cloudflare/migrations/0001_jobs.sql", import.meta.url), "utf8"))
+  sqlite.exec(readFileSync(new URL("../cloudflare/migrations/0002_add_job_sources.sql", import.meta.url), "utf8"))
+  sqlite.close()
+  const db = openStore(path)
+  t.after(() => db.close())
+  const calls = []
+  const refresh = async (store, feed) => {
+    calls.push(feed.source)
+    if (feed.source === "arbeitnow") {
+      await store.prepare("INSERT INTO jobs(id,source,input_hash,doc,title_terms,metadata_terms,description_terms) VALUES ('a',?,'h','{}','engineer','','')").bind(feed.source).run()
+    }
+  }
+  await seedIfEmpty(db, refresh)
+  await seedIfEmpty(db, refresh)
+  assert.deepEqual(calls, ["jobicy", "arbeitnow"])
+})
