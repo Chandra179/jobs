@@ -99,7 +99,7 @@ jobs:
           site=https://jobs.chan179.com
           icon=$(grep -oP 'rel="icon"[^>]*href="\K[^"]+' web/dist/index.html)
           test -f "web/dist$icon"
-          for attempt in {1..12}; do
+          for _ in {1..12}; do
             if curl -fsS "$site/?release=$GITHUB_SHA" | grep -Fq "href=\"$icon\"" &&
                curl -fsS "$site$icon?release=$GITHUB_SHA" | cmp - "web/dist$icon"; then
               exit 0
