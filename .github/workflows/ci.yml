@@ -62,3 +62,49 @@ jobs:
 
       - name: Podman build
         run: podman build .
+
+  jobs-api:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/chandra179/jobs-api:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the VPS SQLite API
+        run: |
+          podman build --ignorefile deploy/compose/ignore -f deploy/compose/Containerfile \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" .
+      - name: Exercise the image against disposable SQLite data
+        run: |
+          data=$(mktemp -d)
+          python3 deploy/init-sqlite.py "$data/jobs.db"
+          python3 - "$data/jobs.db" <<'PYTHON'
+          import sqlite3, sys
+          with sqlite3.connect(sys.argv[1]) as db:
+              db.executescript("""
+          UPDATE feed_state SET last_success=unixepoch()*1000;
+          INSERT INTO jobs(id,source,input_hash,doc,title_terms,metadata_terms,description_terms)
+            VALUES ('a','greenhouse','v1','{"id":"a","title":"Engineer"}','engineer','','');
+          """)
+          PYTHON
+          export JOBS_ORIGIN_TOKEN=synthetic-jobs-origin-token-for-image-check
+          podman run -d --name jobs-check --userns=keep-id:uid=1000,gid=1000 --user 1000:1000 \
+            --read-only --cap-drop=all --security-opt=no-new-privileges --cpus=0.5 --memory=512m \
+            -e JOBS_ORIGIN_TOKEN -v "$data:/data:Z" -p 127.0.0.1:8300:8080 "$IMAGE"
+          trap 'podman rm -f jobs-check' EXIT
+          mkdir -p "$HOME/.config/jobs"
+          echo "JOBS_ORIGIN_TOKEN=$JOBS_ORIGIN_TOKEN" > "$HOME/.config/jobs/runtime.env"
+          sh deploy/compose/check-service || { podman logs jobs-check; exit 1; }
+      - name: Publish the tested image from main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          podman push "$IMAGE"

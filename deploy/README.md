@@ -11,6 +11,20 @@ batch on the next tick in the same process. After a restart, the next hourly
 slot resumes from the stored classifications. The separate job analysis check
 uses the analysis version index.
 
+## Production image
+
+GitHub Actions builds the Node API after CI passes, checks it against a
+temporary SQLite database and publishes the commit tag to GHCR on main.
+Log in as the deployment user with package read access using
+`podman login --authfile ~/.config/containers/auth.json ghcr.io`.
+The installer pulls the current commit, checks its revision label and
+retains the running image for rollback. The service uses half a CPU and
+512 MiB. Its persistent SQLite directory stays mounted across upgrades.
+A failed readiness or authorization check restores the previous image
+when available. Use schema-compatible releases for automatic rollback.
+Run `sh deploy/compose/check-service` from the repository root to verify
+the running origin.
+
 ## Check and prepare
 
 Run from the Jobs repository root. Use Python 3 with SQLite FTS5, Node 24,
@@ -21,7 +35,6 @@ npm ci --prefix web
 npm run build --prefix web
 python3 deploy/test-import.py
 node --test deploy/*.test.mjs
-podman build --ignorefile deploy/compose/ignore -f deploy/compose/Containerfile -t localhost/jobs-api:staging .
 ```
 
 1. Install deploy/jobs.caddy in /etc/caddy/sites, validate the complete Caddyfile

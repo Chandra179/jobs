@@ -7,14 +7,34 @@ if [ ! -f "$HOME/.config/jobs/runtime.env" ]; then
   exit 0
 fi
 test -s "$HOME/.local/share/jobs/jobs.db"
-podman build --ignorefile deploy/compose/ignore -f deploy/compose/Containerfile -t localhost/jobs-api:latest .
+revision=$(git rev-parse --verify HEAD)
+image="ghcr.io/chandra179/jobs-api:$revision"
+auth="$HOME/.config/containers/auth.json"
+if [ -s "$auth" ]; then
+    export REGISTRY_AUTH_FILE="$auth"
+fi
+timeout -k 10 180 podman pull --retry=1 "$image"
+actual=$(podman image inspect --format '{{ index .Labels "org.opencontainers.image.revision" }}' "$image")
+[ "$actual" = "$revision" ] || { echo "Unexpected Jobs image revision" >&2; exit 1; }
+
+# Preserve the running image even when a previous activation was interrupted.
+previous=$(podman container inspect --format '{{.Image}}' jobs-api 2>/dev/null || :)
+if [ -n "$previous" ]; then
+    podman tag "$previous" localhost/jobs-api:previous
+fi
 install -Dm644 deploy/compose/jobs-api.service "$HOME/.config/systemd/user/jobs-api.service"
 systemctl --user daemon-reload
 systemctl --user enable jobs-api.service
-systemctl --user restart jobs-api.service
-# A fresh service returns 503 until the first feed has committed.
-curl -fsS --max-time 5 --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:8300/ready
-status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8300/api/jobs/sources)
-test "$status" = 403
-echo "Jobs SQLite is ready and anonymous API access is blocked."
-python3 deploy/check-api.py
+
+activate() {
+    podman tag "$1" localhost/jobs-api:latest &&
+    systemctl --user restart jobs-api.service &&
+    sh deploy/compose/check-service
+}
+if ! activate "$image"; then
+    if [ -n "$previous" ]; then
+        echo "Restoring previous Jobs image" >&2
+        activate "$previous"
+    fi
+    exit 1
+fi
