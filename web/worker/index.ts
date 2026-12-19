@@ -1,4 +1,4 @@
-import { backfillMarket } from "./market.ts"
+import { scheduledMarketBackfill } from "./market.ts"
 import { backfillJobAnalysis } from "./job-analysis-backfill.ts"
 import { refreshFeed } from "./refresh.ts"
 import { insights, QueryError, search } from "./routes.ts"
@@ -39,7 +39,7 @@ export default {
       console.error("Job analysis backfill failed", error)
     }
     try {
-      const processed = await backfillMarket(env.DB)
+      const processed = await scheduledMarketBackfill(env.DB, controller.scheduledTime)
       if (processed) console.log("Market backfill batch", processed)
     } catch (error) {
       console.error("Market backfill failed", error)

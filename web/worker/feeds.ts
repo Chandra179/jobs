@@ -57,7 +57,7 @@ export function listPlatforms(includeJSearch = false, includeJooble = false) {
 }
 
 export const refreshCron = "*/3 * * * *"
-const indonesiaCron = "1-59/6 * * * *"
+export const indonesiaCron = "1-59/6 * * * *"
 // Keep Stripe on the hour and Himalayas at minute 15. Each of the other
 // feeds shares the trigger but has its own three-minute slot.
 const hourly = [feeds[0], ...additionalFeeds.slice(0, 4), feeds[1], ...additionalFeeds.slice(4)]

@@ -86,3 +86,16 @@ export async function backfillMarket(db: Database, limit = 100) {
     classify({ ...JSON.parse(row.doc), id: row.id }, row.input_hash))))
   return results.length
 }
+
+// Refresh already classifies changed postings. Use one UTC slot per hour for
+// historical repairs even on cold Workers. Continue full batches on warm
+// Workers and the persistent VPS until the backlog is drained.
+const pendingMarket = new WeakSet<Database>()
+export async function scheduledMarketBackfill(db: Database, scheduledTime: number) {
+  if (new Date(scheduledTime).getUTCMinutes() !== 6 && !pendingMarket.has(db)) return 0
+  const limit = 100
+  const count = await backfillMarket(db, limit)
+  if (count === limit) pendingMarket.add(db)
+  else pendingMarket.delete(db)
+  return count
+}

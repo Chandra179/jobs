@@ -1,0 +1,13 @@
+[Unit]
+Description=Jobs API and feed scheduler on local SQLite
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/podman run --rm --replace --name jobs-api --userns=keep-id:uid=1000,gid=1000 --user 1000:1000 --read-only --cap-drop=all --security-opt=no-new-privileges --memory=512m --env-file=%h/.config/jobs/runtime.env -v %h/.local/share/jobs:/data:Z -p 127.0.0.1:8300:8080 localhost/jobs-api:latest
+ExecStop=/usr/bin/podman stop --time 90 jobs-api
+TimeoutStopSec=105
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

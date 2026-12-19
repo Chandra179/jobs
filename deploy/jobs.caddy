@@ -1,0 +1,8 @@
+@jobs_api host jobs-api.chan179.com
+handle @jobs_api {
+    @public path /api/jobs/search /api/jobs/sources /api/jobs/insights
+    handle @public {
+        reverse_proxy 127.0.0.1:8300
+    }
+    respond 404
+}
