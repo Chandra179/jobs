@@ -36,7 +36,7 @@ func init() {
 	if err := json.Unmarshal(extraSkills, &extra); err != nil {
 		panic(err)
 	}
-	recruitmentPattern = regexp.MustCompile("(?i)\\b(?:" + extra["Recruitment"] + ")\\b")
+	recruitmentPattern = regexp.MustCompile(`(?i)\b(?:` + extra["Recruitment"] + `)\b`)
 	delete(extra, "Recruitment")
 	for name, pattern := range extra {
 		flags := "(?i)"

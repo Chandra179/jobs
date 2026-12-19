@@ -41,16 +41,16 @@ var (
 	headings                                                                           map[string]string
 	heading, actionPattern, requiredPattern, preferredPattern, preferredEnding, ignore *regexp.Regexp
 	space                                                                              = regexp.MustCompile("[ \t]+")
-	leader                                                                             = regexp.MustCompile("^[ \t#*_•▪■●‧・–—+【\\[\\p{So}\\p{Sk}\\x{FE0F}\\x{200D}-]*(?:(?:[0-9]+|[IVX]+)[.)、][ \t]*)?")
-	decoration                                                                         = regexp.MustCompile("^[ \t*_\\]】|｜]*(?:[（(][^)）\n]{1,70}[)）][ \t*_]*)?")
+	leader                                                                             = regexp.MustCompile(`^[ \t#*_•▪■●‧・–—+【\[\p{So}\p{Sk}\x{FE0F}\x{200D}-]*(?:(?:[0-9]+|[IVX]+)[.)、][ \t]*)?`)
+	decoration                                                                         = regexp.MustCompile(`^[ \t*_\]】|｜]*(?:[（(][^)）\n]{1,70}[)）][ \t*_]*)?`)
 	labelPunctuation                                                                   = regexp.MustCompile("^[:：?？]")
 	clauseBoundary                                                                     = regexp.MustCompile(`[.!?;:。！？；：/]\s*$`)
 	uppercase                                                                          = regexp.MustCompile(`^[\p{Lu}\p{Nd}]`)
 	futureDuty                                                                         = regexp.MustCompile(`(?i)^(?:in this role,? +)?you(?:['’]ll| will)\b`)
-	contact                                                                            = regexp.MustCompile("(?i)^(?:https?://|mailto:|(?:contact|phone|email|zalo|whatsapp|apply)\\s*:)")
+	contact                                                                            = regexp.MustCompile(`(?i)^(?:https?://|mailto:|(?:contact|phone|email|zalo|whatsapp|apply)\s*:)`)
 	separator                                                                          = regexp.MustCompile("[.!?;][ \t]+|[。！？；][ \t]*")
 	fieldPrefix                                                                        = regexp.MustCompile("^[^:：]{1,36}[:：][ \t]*")
-	letter                                                                             = regexp.MustCompile("\\p{L}")
+	letter                                                                             = regexp.MustCompile(`\p{L}`)
 	comments                                                                           = regexp.MustCompile("(?s)<!--.*?-->")
 )
 
