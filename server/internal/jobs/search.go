@@ -55,8 +55,8 @@ func (d *dependencies) search(ctx context.Context, request searchRequest) (searc
 
 type searchMatch struct {
 	job  *aggregator.Job
-	rank keywordRank
 	date *time.Time
+	rank keywordRank
 }
 
 func recencyStart(period string, now time.Time) time.Time {

@@ -16,8 +16,8 @@ var locationData []byte
 type locationFilter struct {
 	Codes []string
 	Terms []string
-	Exact bool
 	words []string
+	Exact bool
 }
 
 var locationFilters = func() map[string]locationFilter {

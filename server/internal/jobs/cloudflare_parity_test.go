@@ -59,8 +59,8 @@ func TestCloudflareReference(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 	migration := readMigration(t)
-	if _, err := db.ExecContext(t.Context(), migration); err != nil {
-		t.Fatal(err)
+	if _, migrationErr := db.ExecContext(t.Context(), migration); migrationErr != nil {
+		t.Fatal(migrationErr)
 	}
 
 	deps, err := aggregator.NewDependencies(&aggregator.DependenciesConfig{Sources: "greenhouse:stripe,himalayas"})
@@ -71,8 +71,8 @@ func TestCloudflareReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := processor.UpdateDaily(t.Context(), db, processor.SoftwareEngineer, snapshot.Jobs); err != nil {
-		t.Fatal(err)
+	if updateErr := processor.UpdateDaily(t.Context(), db, processor.SoftwareEngineer, snapshot.Jobs); updateErr != nil {
+		t.Fatal(updateErr)
 	}
 	server := gin.New()
 	routes := NewDependencies(&DependenciesConfig{DB: db, Aggregator: deps})
@@ -80,12 +80,12 @@ func TestCloudflareReference(t *testing.T) {
 	server.GET("/jobs/insights", routes.HandleInsights)
 
 	var paths []string
-	if err := json.Unmarshal(read("queries.json"), &paths); err != nil {
-		t.Fatal(err)
+	if decodeErr := json.Unmarshal(read("queries.json"), &paths); decodeErr != nil {
+		t.Fatal(decodeErr)
 	}
 	type recorded struct {
-		Status int             `json:"status"`
 		Body   json.RawMessage `json:"body"`
+		Status int             `json:"status"`
 	}
 	result := make(map[string]recorded, len(paths))
 	for _, path := range paths {

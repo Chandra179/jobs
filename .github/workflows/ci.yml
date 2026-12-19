@@ -49,15 +49,16 @@ jobs:
         uses: golangci/golangci-lint-action@v7
         with:
           version: v2.16.0
+          args: ./server/...
 
       - name: Test
-        run: go test -short -race -count=1 ./...
+        run: go test -short -race -count=1 ./server/...
 
       - name: Migrate
         run: go run github.com/pressly/goose/v3/cmd/goose@latest -dir server/store/migrations/sqlite sqlite3 "$SQLITE_DSN" up
 
       - name: Build
-        run: go build ./...
+        run: go build ./server/...
 
       - name: Podman build
         run: podman build .

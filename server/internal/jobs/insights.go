@@ -22,8 +22,8 @@ type insightsRequest struct {
 type insightsResult struct {
 	SearchKey  string                    `json:"search_key"`
 	Days       []processor.DatedDailyRow `json:"days"`
-	Pagination pagination                `json:"pagination"`
 	Sources    []aggregator.SourceStatus `json:"sources,omitempty"`
+	Pagination pagination                `json:"pagination"`
 }
 
 func (d *dependencies) HandleInsights(c *gin.Context) {

@@ -99,7 +99,7 @@ func (client Client) joobleRequest(ctx context.Context, endpoint endpoint, optio
 		return nil, fmt.Errorf("JOOBLE_API_KEY is required")
 	}
 	if options.Board != "" || options.JobID != "" {
-		return nil, fmt.Errorf("Jooble only supports searching for listings")
+		return nil, fmt.Errorf("search is the only supported Jooble operation")
 	}
 	query := struct {
 		Keywords string `json:"keywords"`

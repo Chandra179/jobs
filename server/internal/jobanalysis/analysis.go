@@ -28,13 +28,13 @@ const (
 var ruleJSON []byte
 
 var rules struct {
-	Version         int
 	Headings        map[string][]string
 	Action          string
 	Ignore          string
 	Required        string
 	Preferred       string
 	PreferredEnding string `json:"preferred_ending"`
+	Version         int
 }
 
 var (
@@ -44,9 +44,9 @@ var (
 	leader                                                                             = regexp.MustCompile("^[ \t#*_•▪■●‧・–—+【\\[\\p{So}\\p{Sk}\\x{FE0F}\\x{200D}-]*(?:(?:[0-9]+|[IVX]+)[.)、][ \t]*)?")
 	decoration                                                                         = regexp.MustCompile("^[ \t*_\\]】|｜]*(?:[（(][^)）\n]{1,70}[)）][ \t*_]*)?")
 	labelPunctuation                                                                   = regexp.MustCompile("^[:：?？]")
-	clauseBoundary                                                                     = regexp.MustCompile("[.!?;:。！？；：/]\\s*$")
-	uppercase                                                                          = regexp.MustCompile("^[\\p{Lu}\\p{Nd}]")
-	futureDuty                                                                         = regexp.MustCompile("(?i)^(?:in this role,? +)?you(?:['’]ll| will)\\b")
+	clauseBoundary                                                                     = regexp.MustCompile(`[.!?;:。！？；：/]\s*$`)
+	uppercase                                                                          = regexp.MustCompile(`^[\p{Lu}\p{Nd}]`)
+	futureDuty                                                                         = regexp.MustCompile(`(?i)^(?:in this role,? +)?you(?:['’]ll| will)\b`)
 	contact                                                                            = regexp.MustCompile("(?i)^(?:https?://|mailto:|(?:contact|phone|email|zalo|whatsapp|apply)\\s*:)")
 	separator                                                                          = regexp.MustCompile("[.!?;][ \t]+|[。！？；][ \t]*")
 	fieldPrefix                                                                        = regexp.MustCompile("^[^:：]{1,36}[:：][ \t]*")
@@ -151,7 +151,7 @@ func Extract(text string) Analysis {
 			label := labelPunctuation.FindString(after)
 			name := canonical(line[match[0]:match[1]])
 			if label == "" && after != "" && !strings.HasPrefix(after, "/") && !strings.HasPrefix(after, "／") &&
-				!((suffix != "" || strings.HasSuffix(name, "achieve")) && uppercase.MatchString(after)) {
+				((suffix == "" && !strings.HasSuffix(name, "achieve")) || !uppercase.MatchString(after)) {
 				continue
 			}
 			readClauses(before)

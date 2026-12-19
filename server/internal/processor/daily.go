@@ -101,12 +101,12 @@ func SummarizeSearch(ctx context.Context, db *sql.DB, jobs []*aggregator.Job, ac
 type dailyPayload struct {
 	FunctionCounts                    map[string]int            `json:"function_counts,omitempty"`
 	IndustryCounts                    map[string]int            `json:"industry_counts,omitempty"`
-	ClassifiedPosts                   int                       `json:"classified_posts,omitempty"`
 	Roles                             map[string]*roleSummary   `json:"roles,omitempty"`
 	SkillCounts                       map[string]int            `json:"skill_counts"`
 	Responsibilities                  map[string]responsibility `json:"responsibilities"`
 	RequiredQualifications            map[string]responsibility `json:"required_qualifications,omitempty"`
 	PreferredQualifications           map[string]responsibility `json:"preferred_qualifications,omitempty"`
+	ClassifiedPosts                   int                       `json:"classified_posts,omitempty"`
 	TotalPosts                        int                       `json:"total_posts"`
 	PostsWithDescription              int                       `json:"posts_with_description"`
 	PostsWithResponsibilityCandidates int                       `json:"posts_with_responsibility_candidates"`
@@ -127,10 +127,10 @@ type example struct {
 type observation struct {
 	Function  string `json:"function,omitempty"`
 	CompanyID string `json:"company_id,omitempty"`
-	Version   int    `json:"mapping_version,omitempty"`
 	Role      string `json:"role,omitempty"`
 	SourceURL string `json:"source_url"`
 	PostingSignals
+	Version int `json:"mapping_version,omitempty"`
 }
 
 // UpdateDaily records new observations and rebuilds daily rollups in one
@@ -192,8 +192,8 @@ func UpdateDaily(ctx context.Context, db *sql.DB, searchKey string, jobs []aggre
 	defer func() { _ = tx.Rollback() }()
 
 	for _, posting := range postings {
-		if err := saveCompany(ctx, tx, posting.employer); err != nil {
-			return err
+		if saveErr := saveCompany(ctx, tx, posting.employer); saveErr != nil {
+			return saveErr
 		}
 		if _, execErr := tx.ExecContext(ctx, upsertPosting, searchKey, posting.id, posting.date, posting.payload); execErr != nil {
 			return fmt.Errorf("save observation for posting %q: %w", posting.id, execErr)

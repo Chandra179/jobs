@@ -73,8 +73,8 @@ func TestUpdateAndReadDaily(t *testing.T) {
 	alias := aggregator.Job{ID: "4", Company: "BCA", Title: "SWE II", PublishedAt: &dated, Description: "Python, Python"}
 	analyst := aggregator.Job{ID: "5", Company: "Sample Ltd", CompanyIndustry: "Software", Title: "Data Analyst", PublishedAt: &dated, Description: "Excel and SQL"}
 	for range 2 {
-		if err := UpdateDaily(ctx, db, AllJobs, []aggregator.Job{entry, entry, alias, analyst}); err != nil {
-			t.Fatal(err)
+		if updateErr := UpdateDaily(ctx, db, AllJobs, []aggregator.Job{entry, entry, alias, analyst}); updateErr != nil {
+			t.Fatal(updateErr)
 		}
 	}
 	all, err := ReadDaily(ctx, db, AllJobs)
@@ -82,8 +82,8 @@ func TestUpdateAndReadDaily(t *testing.T) {
 		t.Fatalf("all jobs: %v %v", all, err)
 	}
 	var summary dailyPayload
-	if err := json.Unmarshal(all[0].Payload, &summary); err != nil {
-		t.Fatal(err)
+	if decodeErr := json.Unmarshal(all[0].Payload, &summary); decodeErr != nil {
+		t.Fatal(decodeErr)
 	}
 	if summary.ClassifiedPosts != 3 || summary.FunctionCounts["Technology"] != 2 || summary.FunctionCounts["Data & AI"] != 1 || summary.IndustryCounts["Banking"] != 2 || summary.IndustryCounts["Software"] != 1 {
 		t.Fatalf("unexpected market coverage: %s", all[0].Payload)

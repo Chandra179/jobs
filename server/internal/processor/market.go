@@ -15,9 +15,9 @@ import (
 var marketJSON []byte
 
 var market struct {
-	Version               int
 	Functions, Industries [][2]string
 	Companies             [][]string
+	Version               int
 }
 
 type company struct {
@@ -42,11 +42,11 @@ func init() {
 		panic(err)
 	}
 	for _, pair := range market.Functions {
-		functions = append(functions, namedPattern{pair[0], regexp.MustCompile(`\b(?:` + pair[1] + `)\b`)})
+		functions = append(functions, namedPattern{name: pair[0], pattern: regexp.MustCompile(`\b(?:` + pair[1] + `)\b`)})
 	}
 	for _, pair := range market.Industries {
-		industries = append(industries, namedPattern{pair[0], regexp.MustCompile(`^(?:` + pair[1] + `)$`)})
-		descriptions = append(descriptions, namedPattern{pair[0], regexp.MustCompile(`\b(?:we are|kami adalah|kami merupakan) (?:an? )?(?:leading )?(?:` + pair[1] + `)(?: company| provider| platform| manufacturer| firm| business| group|$)`)})
+		industries = append(industries, namedPattern{name: pair[0], pattern: regexp.MustCompile(`^(?:` + pair[1] + `)$`)})
+		descriptions = append(descriptions, namedPattern{name: pair[0], pattern: regexp.MustCompile(`\b(?:we are|kami adalah|kami merupakan) (?:an? )?(?:leading )?(?:` + pair[1] + `)(?: company| provider| platform| manufacturer| firm| business| group|$)`)})
 	}
 	for _, row := range market.Companies {
 		c := company{companyKey(row[0]), row[0], row[1], "alias", 2}

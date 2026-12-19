@@ -137,8 +137,8 @@ func TestCollectSelectedPlatforms(t *testing.T) {
 		}
 		return []byte(`{"jobs":[]}`), nil
 	}
-	if _, err := deps.Collect(t.Context(), "jobicy", "disabled"); !errors.Is(err, ErrSourceNotEnabled) || calls.Load() != 0 {
-		t.Fatalf("expected disabled platform to fail before refresh, got %v (%d calls)", err, calls.Load())
+	if _, collectErr := deps.Collect(t.Context(), "jobicy", "disabled"); !errors.Is(collectErr, ErrSourceNotEnabled) || calls.Load() != 0 {
+		t.Fatalf("expected disabled platform to fail before refresh, got %v (%d calls)", collectErr, calls.Load())
 	}
 	snapshot, err := deps.Collect(t.Context(), "jobicy", "lever", "jobicy")
 	if err != nil || len(snapshot.Sources) != 3 || calls.Load() != 3 {

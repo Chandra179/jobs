@@ -16,8 +16,8 @@ var roleDefinitions []byte
 var extraSkills []byte
 
 type namedPattern struct {
-	name    string
 	pattern *regexp.Regexp
+	name    string
 }
 
 var roles, roleSkills []namedPattern
@@ -30,7 +30,7 @@ func init() {
 		panic(err)
 	}
 	for _, pair := range definitions {
-		roles = append(roles, namedPattern{pair[0], regexp.MustCompile(`\b(?:` + pair[1] + `)\b`)})
+		roles = append(roles, namedPattern{name: pair[0], pattern: regexp.MustCompile(`\b(?:` + pair[1] + `)\b`)})
 	}
 	var extra map[string]string
 	if err := json.Unmarshal(extraSkills, &extra); err != nil {
@@ -43,7 +43,7 @@ func init() {
 		if name == "Excel" {
 			flags = ""
 		}
-		roleSkills = append(roleSkills, namedPattern{name, regexp.MustCompile(flags + `\b(?:` + pattern + `)\b`)})
+		roleSkills = append(roleSkills, namedPattern{name: name, pattern: regexp.MustCompile(flags + `\b(?:` + pattern + `)\b`)})
 	}
 }
 
@@ -70,7 +70,7 @@ func roleName(title string) string {
 }
 
 type roleSummary struct {
+	Skills   map[string]int `json:"skill_counts"`
 	Posts    int            `json:"posts"`
 	Analyzed int            `json:"analyzed"`
-	Skills   map[string]int `json:"skill_counts"`
 }

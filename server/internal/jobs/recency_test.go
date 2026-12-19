@@ -31,9 +31,9 @@ func TestRecencyUsesPublicationOrSourceUpdate(t *testing.T) {
 	}
 	tests := []struct {
 		name         string
+		want         []string
 		request      searchRequest
 		activityDays bool
-		want         []string
 	}{
 		{name: "rolling 24 hours", request: searchRequest{Recency: "24h"}, want: []string{"updated", "update-only", "24h"}},
 		{name: "UTC calendar week", request: searchRequest{Recency: "week"}, want: []string{"updated", "update-only", "24h", "before-24h", "monday"}},
