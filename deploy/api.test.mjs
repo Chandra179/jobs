@@ -5,7 +5,6 @@ import { DatabaseSync } from "node:sqlite"
 import { test } from "node:test"
 import { api, cronFor } from "./api.mjs"
 import { openStore } from "./sqlite.mjs"
-import edge from "./edge.mjs"
 import { refreshCron, indonesiaCron, scheduledFeed } from "../web/worker/feeds.ts"
 
 test("same 720 daily slots, including alternating Indonesian sources", () => {
@@ -59,22 +58,6 @@ test("only authenticated GETs reach the API", async () => {
   assert.equal((await send("/api/other", auth)).status, 404)
   assert.equal((await send(path, auth, "POST")).status, 404)
   assert.deepEqual(JSON.parse((await send(path, auth)).body), { url: "http://localhost" + path })
-})
-
-test("Worker keeps static assets local and sends only its own credential", async t => {
-  const token = "t".repeat(40)
-  const env = { JOBS_ORIGIN_TOKEN: token, ASSETS: { fetch: () => new Response("site") } }
-  const host = "https://jobs.chan179.com"
-  const call = path => edge.fetch(new Request(host + path, { headers: { Cookie: "private", Authorization: "client" } }), env)
-  assert.equal(await (await call("/")).text(), "site")
-  assert.equal((await call("/api/other")).status, 404)
-  t.mock.method(globalThis, "fetch", async (url, options) => {
-    assert.equal(url, "https://jobs-api.chan179.com/api/jobs/search?q=go")
-    assert.deepEqual(options.headers, { Authorization: "Bearer " + token })
-    assert.equal(options.redirect, "error")
-    return Response.json({ jobs: [] })
-  })
-  assert.deepEqual(await (await call("/api/jobs/search?q=go")).json(), { jobs: [] })
 })
 
 test("idle market repair scans only hourly even across cold starts", async () => {

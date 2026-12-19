@@ -3,19 +3,6 @@ name: CI
 on: [push, pull_request, workflow_dispatch]
 
 jobs:
-  routing:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.x'
-      - name: Check the tunnel and report the current public backend during rollout
-        run: |
-          node deploy/verify-edge.mjs origin || echo "::warning::Jobs origin check failed"
-          node deploy/verify-edge.mjs public || echo "::warning::Jobs public cutover is pending"
-
   ci:
     runs-on: ubuntu-latest
     env:
@@ -76,14 +63,15 @@ jobs:
       - name: Podman build
         run: podman build .
 
-  jobs-api:
+  images:
     needs: ci
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: write
     env:
+      WEB: ghcr.io/chandra179/jobs-web:${{ github.sha }}
       IMAGE: ghcr.io/chandra179/jobs-api:${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
@@ -93,7 +81,11 @@ jobs:
         run: |
           podman build --ignorefile deploy/compose/ignore -f deploy/compose/Containerfile \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" .
-      - name: Exercise the image against disposable SQLite data
+      - name: Build the React dashboard and Caddy proxy
+        run: |
+          podman build --ignorefile deploy/compose/ignore.web -f deploy/compose/Containerfile.web \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$WEB" .
+      - name: Exercise both images against disposable SQLite data
         run: |
           data=$(mktemp -d)
           python3 deploy/init-sqlite.py "$data/jobs.db"
@@ -107,17 +99,22 @@ jobs:
           """)
           PYTHON
           export JOBS_ORIGIN_TOKEN=synthetic-jobs-origin-token-for-image-check
-          podman run -d --name jobs-check --userns=keep-id:uid=1000,gid=1000 --user 1000:1000 \
+          podman network create jobs-private
+          trap 'podman rm -f jobs-web jobs-api; podman network rm jobs-private' EXIT
+          podman run -d --name jobs-api --network jobs-private --userns=keep-id:uid=1000,gid=1000 --user 1000:1000 \
             --read-only --cap-drop=all --security-opt=no-new-privileges --cpus=0.5 --memory=512m \
             -e JOBS_ORIGIN_TOKEN -v "$data:/data:Z" -p 127.0.0.1:8300:8080 "$IMAGE"
-          trap 'podman rm -f jobs-check' EXIT
+          podman run -d --name jobs-web --network jobs-private --user 1000:1000 \
+            --read-only --cap-drop=all --security-opt=no-new-privileges --cpus=0.25 --memory=128m \
+            -e JOBS_ORIGIN_TOKEN -p 127.0.0.1:3400:8080 "$WEB"
           mkdir -p "$HOME/.config/jobs"
           echo "JOBS_ORIGIN_TOKEN=$JOBS_ORIGIN_TOKEN" > "$HOME/.config/jobs/runtime.env"
-          sh deploy/compose/check-service || { podman logs jobs-check; exit 1; }
-      - name: Publish the tested image from main
+          sh deploy/compose/check-service || { podman logs jobs-api; podman logs jobs-web; exit 1; }
+      - name: Publish both tested images from main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          podman push "$WEB"
           podman push "$IMAGE"

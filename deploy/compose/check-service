@@ -6,3 +6,4 @@ status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8
 test "$status" = 403
 echo "Jobs SQLite is ready and anonymous API access is blocked."
 python3 deploy/check-api.py
+python3 deploy/check-site.py

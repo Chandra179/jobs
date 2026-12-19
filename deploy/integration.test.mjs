@@ -39,25 +39,3 @@ test("Jobs API serves SQLite through the loopback listener", async t => {
   const { jobs } = await (await get("search?q=engineer")).json()
   assert.equal(jobs[0].id, "a")
 })
-
-test("production edge routes all three public queries to the SQLite listener", async t => {
-  const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"))
-  assert.equal(config.main, "deploy/edge.mjs")
-  assert.deepEqual(config.triggers.crons, [])
-  const edge = (await import("../" + config.main)).default
-  const { token, local } = await startOrigin(t)
-  const fetchLocal = globalThis.fetch
-  t.mock.method(globalThis, "fetch", (url, options) => {
-    const target = new URL(url)
-    assert.equal(target.origin, "https://jobs-api.chan179.com")
-    return fetchLocal(local + target.pathname + target.search, options)
-  })
-  for (const [path, field] of [["search?q=engineer", "jobs"], ["sources", "platforms"], ["insights?search_key=all", "days"]]) {
-    const request = new Request("https://jobs.chan179.com/api/jobs/" + path)
-    const response = await edge.fetch(request, { JOBS_ORIGIN_TOKEN: token })
-    assert.equal(response.status, 200)
-    assert.equal(response.headers.get("X-Jobs-Backend"), "vps-sqlite")
-    assert.ok(Array.isArray((await response.json())[field]))
-    assert.equal((await edge.fetch(request, {})).status, 503)
-  }
-})

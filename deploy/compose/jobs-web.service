@@ -1,0 +1,16 @@
+[Unit]
+Description=Jobs dashboard and API proxy
+After=jobs-api.service
+Wants=jobs-api.service
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/bin/podman run --rm --replace --name jobs-web --network jobs-private --user 1000:1000 --read-only --cap-drop=all --security-opt=no-new-privileges --pull=never --cpus=0.25 --memory=128m --env-file=%h/.config/jobs/web.env -p 127.0.0.1:3400:8080 localhost/jobs-web:latest
+ExecStop=/usr/bin/podman stop --time 15 jobs-web
+TimeoutStopSec=30
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

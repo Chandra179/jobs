@@ -216,7 +216,7 @@ make web-build
 
 ### Production on VPS SQLite
 
-The Worker serves React assets and forwards search, sources and insights
+Caddy serves React assets and forwards search, sources and insights
 to the authenticated Node API. The VPS owns scheduled imports and stores
 jobs, feed leases, full-text search and insights in SQLite.
 See [deployment and verification](deploy/README.md).
@@ -259,16 +259,11 @@ using two captured vendor responses.
 capture_dir=$(mktemp -d)
 curl --fail --location 'https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true' -o "$capture_dir/greenhouse.json"
 curl --fail --location 'https://himalayas.app/jobs/api/search' -o "$capture_dir/himalayas.json"
-JOBS_PARITY_DIR="$capture_dir" make cf-parity
+JOBS_PARITY_DIR="$capture_dir" make sqlite-parity
 ```
 
 #### Deploy
 
-The Worker serves the app and API at `https://jobs.chan179.com`. The
-`chan179.com` zone must be active in the Cloudflare account deploying the
-Worker. Cloudflare manages the custom domain's DNS record and TLS certificate.
-
-Configure Workers Builds for `Chandra179/jobs` on `main` with the repository root,
-`make web-install` and `make cf-deploy`. Leave `VITE_API_BASE_URL` unset for
-same-origin requests. Follow the [deployment guide](deploy/README.md)
-for the tunnel, Worker secret, preflight checks and database backups.
+GitHub Actions builds the Jobs API and web images from the same commit.
+The VPS runs both and serves the site and API through one tunnel route.
+See the [deployment guide](deploy/README.md) for the release checks and cutover.

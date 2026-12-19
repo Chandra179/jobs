@@ -1,0 +1,28 @@
+{
+	admin off
+}
+
+:8080 {
+	root * /srv
+	header X-Jobs-Host vps
+	@jobs {
+		method GET
+		path /api/jobs/search /api/jobs/insights /api/jobs/sources
+	}
+	handle @jobs {
+		reverse_proxy jobs-api:8080 {
+			header_up -Cookie
+			header_up Authorization "Bearer {env.JOBS_ORIGIN_TOKEN}"
+			header_down Cache-Control "no-store"
+			header_down X-Jobs-Backend vps-sqlite
+		}
+	}
+	@reserved path /api /api/* /ready /debug /debug/*
+	handle @reserved {
+		respond 404
+	}
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}
