@@ -104,6 +104,9 @@ type dailyPayload struct {
 	Roles                             map[string]*roleSummary   `json:"roles,omitempty"`
 	SkillCounts                       map[string]int            `json:"skill_counts"`
 	Responsibilities                  map[string]responsibility `json:"responsibilities"`
+	Experience                        map[string]responsibility `json:"experience,omitempty"`
+	RequiredEducation                 map[string]responsibility `json:"required_education,omitempty"`
+	PreferredEducation                map[string]responsibility `json:"preferred_education,omitempty"`
 	RequiredQualifications            map[string]responsibility `json:"required_qualifications,omitempty"`
 	PreferredQualifications           map[string]responsibility `json:"preferred_qualifications,omitempty"`
 	ClassifiedPosts                   int                       `json:"classified_posts,omitempty"`
@@ -320,6 +323,9 @@ func (data *dailyPayload) add(id string, item observation) {
 		data.SkillCounts[skill]++
 	}
 	data.Responsibilities = addThemes(data.Responsibilities, item.Responsibilities, id, item.SourceURL)
+	data.Experience = addThemes(data.Experience, item.Experience, id, item.SourceURL)
+	data.RequiredEducation = addThemes(data.RequiredEducation, item.RequiredEducation, id, item.SourceURL)
+	data.PreferredEducation = addThemes(data.PreferredEducation, item.PreferredEducation, id, item.SourceURL)
 	data.RequiredQualifications = addThemes(data.RequiredQualifications, item.RequiredQualifications, id, item.SourceURL)
 	data.PreferredQualifications = addThemes(data.PreferredQualifications, item.PreferredQualifications, id, item.SourceURL)
 }

@@ -13,7 +13,7 @@ const maxResponseBytes = 32 * 1024 * 1024
 const maxBatchBytes = 1_000_000
 const encode = new TextEncoder()
 // Bump when stored normalization or signals need rebuilding from the feed.
-const normalizationVersion = "10:"
+const normalizationVersion = "11:"
 
 const upsertJobs = `
 INSERT INTO jobs (id, source, input_hash, doc, published_ms, expires_ms, post_date, company, workplace,

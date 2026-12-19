@@ -302,6 +302,7 @@ test("JSearch uses one three-page Indonesian snapshot per 12 hours and honors Re
   assert.match(await (await worker.fetch(catalog, enabled)).text(), /JSearch Indonesia/)
   const job = { job_id: "abc", job_title: "Software Engineer", employer_name: "Example",
     job_apply_link: "https://example.org/apply", job_location: "Jakarta", job_country: "ID",
+    job_highlights: { Responsibilities: ["Build web services", "Review code"], Qualifications: ["Python"], Benefits: ["Mentor engineers"] },
     job_is_remote: true, job_description: "Build web services", job_salary_string: "Rp 10 juta",
     job_posted_at_datetime_utc: "2026-12-11T00:00:00.000Z" }
   let limited = false
@@ -325,6 +326,8 @@ test("JSearch uses one three-page Indonesian snapshot per 12 hours and honors Re
   const result = await (await search(db, params, now)).json()
   assert.equal(result.pagination.total, 1)
   assert.equal(result.jobs[0].url, job.job_apply_link)
+  assert.deepEqual(result.jobs[0].analysis.duties, ["Review code", "Build web services"])
+  assert.deepEqual(result.jobs[0].analysis.required_qualifications, ["Python"])
   assert.equal(result.jobs[0].location, "Jakarta, Indonesia")
   assert.equal(result.jobs[0].salary.text, "Rp 10 juta")
   assert.equal(result.jobs[0].workplace_type, "remote")
@@ -508,4 +511,58 @@ test("before migration the dashboard retains legacy roles and reports pending cl
   const { days } = await (await insights(db, new URLSearchParams("search_key=all"))).json()
   assert.equal(days[0].payload.roles.Accountant.posts, 1)
   assert.equal(days[0].payload.classified_posts, 0)
+})
+
+test("daily insights count each theme per job and preserve experience and degree evidence", async () => {
+  using sqlite = new DatabaseSync(":memory:")
+  migrate(sqlite)
+  const db = adapter(sqlite)
+  const now = Date.parse("2026-12-12T01:00:00Z")
+  sqlite.prepare("UPDATE feed_state SET last_success = ?").run(now)
+  const insert = sqlite.prepare(`INSERT INTO jobs (id, source, input_hash, doc, post_date, title_terms, metadata_terms, description_terms)
+    VALUES (?, 'greenhouse', 'original', ?, '2026-12-11', '', '', '')`)
+  const description = [
+    "Your impact", "Review pull requests.", "Perform code reviews.", "Create RESTful endpoints.",
+    "Requirements", "3 years of experience.", "Bachelor’s degree.", "Experience with PGSQL and PostgreSQL.",
+    "Preferred qualifications", "Master's degree.", "8 years of experience.", "React JS.",
+  ].join("\n")
+  for (const [id, text] of [["a", description], ["b", "Requirements\nNo degree required.\n7 years of experience with Python."]]) {
+    insert.run(id, JSON.stringify({ id, title: "Software Engineer", description: text, source: "greenhouse", url: "https://example.org/" + id }))
+  }
+  assert.equal(await backfillJobAnalysis(db, now), 2)
+  assert.equal(await backfillJobAnalysis(db, now), 0)
+  for (const query of ["search_key=search&source=greenhouse", "search_key=software-engineer"]) {
+    const day = (await (await insights(db, new URLSearchParams(query), now)).json()).days[0].payload
+    assert.equal(day.posts_with_responsibility_candidates, 1)
+    assert.equal(day.posts_matching_tracked_themes, 1)
+    assert.equal(day.responsibilities["code-review"].posts, 1)
+    assert.equal(day.responsibilities["build-and-operate-services"].posts, 1)
+    assert.deepEqual(Object.keys(day.experience), ["three"])
+    assert.equal(day.experience.three.examples[0].excerpt, "3 years of experience.")
+    assert.deepEqual(Object.keys(day.required_education), ["bachelor"])
+    assert.equal(day.preferred_education.master.posts, 1)
+    assert.equal(day.skill_counts.postgresql, 1)
+    assert.equal(day.required_qualifications.postgresql.posts, 1)
+    assert.equal(day.preferred_qualifications.react.posts, 1)
+  }
+})
+
+test("backfill preserves structured experience and repairs preferred minimums in filters", async () => {
+  using sqlite = new DatabaseSync(":memory:")
+  migrate(sqlite)
+  const insert = sqlite.prepare(`INSERT INTO jobs (id, source, input_hash, doc, minimum_months, title_terms, metadata_terms, description_terms)
+    VALUES (?, 'greenhouse', 'original', ?, ?, '', '', '')`)
+  for (const source of ["structured", "description"]) {
+    const months = source === "structured" ? 18 : 60
+    const experience = { minimum_required_months: months, requirements: [
+      { source, scope: "overall", level: "required", min_months: months, evidence: "experienceRequirements" },
+    ] }
+    insert.run(source, JSON.stringify({ title: "Engineer", experience, description: "Preferred experience\n5 years of experience" }), months)
+  }
+  await backfillJobAnalysis(adapter(sqlite))
+  const rows = sqlite.prepare("SELECT minimum_months, observation FROM jobs ORDER BY id").all()
+  assert.equal(rows[0].minimum_months, null)
+  assert.deepEqual(JSON.parse(String(rows[0].observation)).experience, {})
+  assert.equal(rows[1].minimum_months, 18)
+  assert.deepEqual(JSON.parse(String(rows[1].observation)).experience, { one: "Employer minimum of 18 months" })
 })

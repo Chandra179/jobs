@@ -51,6 +51,10 @@ export type InsightsResult = {
       posts_matching_tracked_themes: number
       skill_counts: Record<string, number>
       responsibilities: InsightThemes
+      posts_with_responsibility_candidates?: number
+      experience?: InsightThemes
+      required_education?: InsightThemes
+      preferred_education?: InsightThemes
       required_qualifications?: InsightThemes
       preferred_qualifications?: InsightThemes
     }

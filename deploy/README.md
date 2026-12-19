@@ -71,3 +71,40 @@ container environment. Leave `VITE_API_BASE_URL` unset.
 Run `python3 deploy/backup.py "$HOME/.local/share/jobs/jobs.db" NEW_BACKUP_PATH`
 outside the mounted directory. Keep an off-host copy and test restores.
 A new database starts collecting history from its first feed refresh.
+
+## Posting insights
+
+Choose a recent search and a date in Market insights to see the five daily
+tabs. The period-wide skill ranking still reports mentions. The daily skill
+table separates mentions from required and preferred qualifications. Each
+skill or theme counts once per posting per group. Experience uses the
+overall required minimum, with structured values taking precedence. Missing
+minimums stay unknown. Education counts every degree level listed, so
+alternatives can contribute to more than one row.
+
+The Node API and Go processor share heading rules, weights and theme patterns.
+The weights rank competing signals and do not represent probabilities. Bump
+the version in server/internal/jobanalysis/rules.json when changing analysis
+or theme definitions. With JOBS_REFRESH enabled, scheduled checks update
+up to 100 saved postings at a time, including inactive listings. Historical
+coverage can be partial until those checks finish.
+
+### Review unmatched duties
+
+Run the following read-only report with Node 24 against the VPS database
+or a local copy. It also works inside the API image, where the default
+path is /data/jobs.db.
+
+```sh
+node deploy/discover.mjs /path/to/jobs.db
+```
+
+The report samples up to 2,000 recent active postings at the current analysis
+version. It counts postings with duties and tracked themes, then reports
+unmatched sentences and ranks recurring two- to four-word phrases. Each
+posting contributes up to 24 distinct phrases. Scores sum normalized term
+frequencies weighted by smoothed inverse document frequency across postings
+with duties. Only phrases occurring in at least two postings are eligible.
+Use the example posting IDs to review candidates before editing
+server/internal/processor/responsibility-themes.json. The report runs
+separately from API requests and never changes production rules.

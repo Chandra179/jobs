@@ -194,7 +194,24 @@ export function normalize(feed: Feed, row: VendorRecord, identity: NonNullable<R
   let content = fields.plain && !hasDescriptionMarkup(raw)
     ? { description: raw, formatted: undefined, blocks: raw, headings: [] }
     : descriptions([text(row.encoded) || raw])
-  if (feed.source === "smartrecruiters") {
+  if (feed.source === "jsearch") {
+    // Some JSearch responses supply lists missing from the plain description.
+    // Keep section boundaries in the saved text so backfills see them too.
+    const highlights = record(row.job_highlights)
+    for (const label of ["Responsibilities", "Qualifications", "Benefits"]) {
+      const items = highlights[label]
+      if (!Array.isArray(items)) continue
+      const lines = [...new Set(items.map(text).filter(line => line && !raw.includes(line)))]
+      if (!lines.length) continue
+      const section = [label, ...lines].join("\n")
+      const append = (value: string) => [value, section].filter(Boolean).join("\n\n")
+      content = {
+        description: append(content.description), blocks: append(content.blocks),
+        formatted: content.formatted && append(content.formatted),
+        headings: [...content.headings, { text: label, level: 2 }],
+      }
+    }
+  } else if (feed.source === "smartrecruiters") {
     const qualifications = text(read(row, "jobAd.sections.qualifications.text"))
     const additional = text(read(row, "jobAd.sections.additionalInformation.text"))
     content = descriptions([

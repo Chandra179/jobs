@@ -33,6 +33,9 @@ const dailyRollups = `daily AS (
 ), theme_groups(kind, path) AS (
   VALUES ('responsibilities', '$.responsibilities'),
     ('required_qualifications', '$.required_qualifications'),
+    ('experience', '$.experience'),
+    ('required_education', '$.required_education'),
+    ('preferred_education', '$.preferred_education'),
     ('preferred_qualifications', '$.preferred_qualifications')
 ), mentions AS (
   SELECT day, kind, relevant.id, key AS theme, value AS excerpt,
@@ -54,6 +57,9 @@ const dailyRollups = `daily AS (
 const dailyPayload = `json_object(
   'skill_counts', json(coalesce(skills, '{}')),
   'responsibilities', json(coalesce(json_extract(themes, '$.responsibilities'), '{}')),
+  'experience', json(coalesce(json_extract(themes, '$.experience'), '{}')),
+  'required_education', json(coalesce(json_extract(themes, '$.required_education'), '{}')),
+  'preferred_education', json(coalesce(json_extract(themes, '$.preferred_education'), '{}')),
   'required_qualifications', json(coalesce(json_extract(themes, '$.required_qualifications'), '{}')),
   'preferred_qualifications', json(coalesce(json_extract(themes, '$.preferred_qualifications'), '{}')),
   'total_posts', total, 'posts_with_description', descriptions,

@@ -1,3 +1,4 @@
+import { extractExperience } from "./experience.ts"
 import { extractJobAnalysis, analysisVersion } from "../shared/job-analysis-extractor.ts"
 import { observe } from "./signals.ts"
 import { deleteEmptyDays, updateDaily } from "./insights.ts"
@@ -11,10 +12,15 @@ const maxBatchBytes = 500_000
 const updateAnalysis = `
 WITH incoming AS (
   SELECT value ->> 'id' AS id, value ->> 'hash' AS hash,
-    value -> 'analysis' AS analysis, json_extract(value, '$.observation') AS observation
+    value -> 'analysis' AS analysis, value -> 'experience' AS experience,
+    json_extract(value, '$.observation') AS observation
   FROM json_each(?)
 )
-UPDATE jobs SET doc = json_set(doc, '$.analysis', json(incoming.analysis)),
+UPDATE jobs SET doc = CASE WHEN incoming.experience IS NULL
+    THEN json_set(doc, '$.analysis', json(incoming.analysis))
+    ELSE json_set(doc, '$.analysis', json(incoming.analysis), '$.experience', json(incoming.experience)) END,
+  minimum_months = CASE WHEN incoming.experience IS NULL THEN jobs.minimum_months
+    ELSE json_extract(incoming.experience, '$.minimum_required_months') END,
   insight_date = CASE WHEN incoming.observation IS NULL THEN jobs.insight_date
     ELSE coalesce(post_date, jobs.insight_date, 'unknown') END,
   observation = CASE WHEN jobs.observation IS NULL OR json_extract(incoming.observation, '$.has_description')
@@ -43,9 +49,13 @@ export async function backfillJobAnalysis(db: Database, now = Date.now(), limit 
   for (const row of results) {
     const job: Posting = JSON.parse(row.doc)
     const text = job.description_formatted ?? job.description ?? ""
+    const structured = job.experience?.requirements?.find(r => r.source === "structured")?.min_months
+    if (text.trim() && (!job.experience || job.experience.requirements?.length)) {
+      job.experience = extractExperience(job.title ?? "", text, structured) ?? job.experience
+    }
     job.analysis = extractJobAnalysis(text)
     const observation = row.observed || row.expires_ms === null || row.expires_ms > now ? observe(job, text) : null
-    const data = JSON.stringify({ id: row.id, hash: row.input_hash, analysis: job.analysis, observation })
+    const data = JSON.stringify({ id: row.id, hash: row.input_hash, analysis: job.analysis, experience: job.experience, observation })
     const size = encode.encode(data).length + 1
     if (bytes + size > maxBatchBytes) flush()
     rows.push(data)

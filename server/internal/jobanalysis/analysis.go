@@ -28,17 +28,24 @@ const (
 var ruleJSON []byte
 
 var rules struct {
-	Headings        map[string][]string
-	Action          string
-	Ignore          string
-	Required        string
-	Preferred       string
-	PreferredEnding string `json:"preferred_ending"`
-	Version         int
+	Headings            map[string][]string
+	Action              string
+	Ignore              string
+	Required            string
+	Preferred           string
+	PreferredEnding     string `json:"preferred_ending"`
+	Imperative          string
+	ExplicitRequirement string `json:"explicit_requirement"`
+	Scoring             struct {
+		Section, Action, Imperative, Requirement, Preference int
+		ExplicitRequirement                                  int `json:"explicit_requirement"`
+	}
+	Version int
 }
 
 var (
 	headings                                                                           map[string]string
+	imperative, explicitRequirement                                                    *regexp.Regexp
 	heading, actionPattern, requiredPattern, preferredPattern, preferredEnding, ignore *regexp.Regexp
 	space                                                                              = regexp.MustCompile("[ \t]+")
 	leader                                                                             = regexp.MustCompile(`^[ \t#*_•▪■●‧・–—+【\[\p{So}\p{Sk}\x{FE0F}\x{200D}-]*(?:(?:[0-9]+|[IVX]+)[.)、][ \t]*)?`)
@@ -56,6 +63,11 @@ var (
 
 func canonical(label string) string {
 	return space.ReplaceAllString(strings.ReplaceAll(strings.ToLower(label), "’", "'"), " ")
+}
+
+// HeadingCategory returns the section type for a standalone source label.
+func HeadingCategory(label string) string {
+	return headings[canonical(strings.Trim(label, "#* \t–—-:：?？"))]
 }
 
 func init() {
@@ -80,7 +92,52 @@ func init() {
 	requiredPattern = regexp.MustCompile("(?i)^(?:" + rules.Required + ")")
 	preferredPattern = regexp.MustCompile("(?i)^(?:" + rules.Preferred + ")")
 	preferredEnding = regexp.MustCompile("(?i)" + rules.PreferredEnding)
+	imperative = regexp.MustCompile("(?i)" + rules.Imperative)
+	explicitRequirement = regexp.MustCompile("(?i)" + rules.ExplicitRequirement)
 	ignore = regexp.MustCompile("(?i)" + rules.Ignore)
+}
+
+// Keep weights and conflict resolution aligned with job-analysis-extractor.ts.
+func classify(section, quote, content string) string {
+	w := rules.Scoring
+	task := section != "required_skills" && (actionPattern.MatchString(quote) || actionPattern.MatchString(content))
+	if section == required && task && futureDuty.MatchString(quote) {
+		return ""
+	}
+	var duty, need, bonus int
+	switch section {
+	case duties:
+		duty = w.Section
+	case required, "required_skills":
+		need = w.Section
+	case preferred:
+		bonus = w.Section
+	}
+	if task {
+		duty += w.Action
+	}
+	if task && imperative.MatchString(content) {
+		duty += w.Imperative
+	}
+	if requiredPattern.MatchString(quote) || requiredPattern.MatchString(content) {
+		need += w.Requirement
+	}
+	explicit := explicitRequirement.MatchString(quote)
+	if explicit {
+		need += w.ExplicitRequirement
+	}
+	if preferredPattern.MatchString(quote) || preferredEnding.MatchString(quote) {
+		bonus += w.Preference
+	}
+	switch {
+	case bonus > 0 && !explicit && (section == preferred || bonus > duty):
+		return preferred
+	case need > duty:
+		return required
+	case duty > need:
+		return duties
+	}
+	return ""
 }
 
 // Extract keeps source wording and ignores text that cannot be assigned to a category.
@@ -95,20 +152,15 @@ func Extract(text string) Analysis {
 			return
 		}
 		content := fieldPrefix.ReplaceAllString(quote, "")
-		var category string
+		category := classify(section, quote, content)
 		var quotes *[]string
-		switch {
-		case section == preferred || preferredPattern.MatchString(quote) || preferredEnding.MatchString(quote):
-			category, quotes = preferred, &result.PreferredQualifications
-		case requiredPattern.MatchString(quote) || requiredPattern.MatchString(content):
-			category, quotes = required, &result.RequiredQualifications
-		case section == required:
-			if futureDuty.MatchString(quote) && actionPattern.MatchString(quote) {
-				return
-			}
-			category, quotes = required, &result.RequiredQualifications
-		case section == duties || actionPattern.MatchString(quote) || actionPattern.MatchString(content):
-			category, quotes = duties, &result.Duties
+		switch category {
+		case preferred:
+			quotes = &result.PreferredQualifications
+		case required:
+			quotes = &result.RequiredQualifications
+		case duties:
+			quotes = &result.Duties
 			if section == duties {
 				quotes = &explicitDuties
 			}
@@ -118,7 +170,7 @@ func Extract(text string) Analysis {
 		if runes := []rune(quote); len(runes) > 400 {
 			quote = strings.TrimSpace(string(runes[:400]))
 		}
-		key := category + ":" + canonical(quote)
+		key := category + ":" + strings.TrimRight(canonical(quote), ".!。！")
 		if len(*quotes) < 20 && !seen[key] {
 			seen[key] = true
 			*quotes = append(*quotes, quote)
@@ -134,7 +186,7 @@ func Extract(text string) Analysis {
 		read(content[start:])
 	}
 
-	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(comments.ReplaceAllString(text, ""))
+	text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "•", "\n", "▪", "\n", "■", "\n", "●", "\n").Replace(comments.ReplaceAllString(text, ""))
 	for raw := range strings.SplitSeq(text, "\n") {
 		line := leader.ReplaceAllString(raw, "")
 		start := 0
@@ -158,7 +210,9 @@ func Extract(text string) Analysis {
 			next := headings[name]
 			if next != "skills" {
 				section = next
-			} else if section != required && section != preferred {
+			} else if section == required || section == "required_skills" {
+				section = "required_skills"
+			} else if section != preferred {
 				section = other
 			}
 			start = match[1] + len(suffix) + len(label)

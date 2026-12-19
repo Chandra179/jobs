@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/Chandra179/jobs/server/internal/jobanalysis"
 )
 
 const MaxExperienceMonths = 1200
@@ -96,14 +98,17 @@ func extractExperience(title, description string, structured *int) *Experience {
 }
 
 func experienceSection(label string) (string, bool) {
-	switch strings.ToLower(strings.Trim(label, "#* \t–—-")) {
-	case "preferred", "preferred qualifications", "preferred requirements", "preferred skills", "desired qualifications", "nice to have", "nice-to-have", "bonus", "bonus points":
-		return preferredExperience, true
-	case "required", "requirements", "minimum requirements", "minimum qualifications", "required qualifications", "basic qualifications", "qualifications", "what you need", "what you'll bring", "what you’ll bring", "what we look for", "what we're looking for", "what we’re looking for", "what we require":
+	if strings.EqualFold(strings.Trim(label, "#* \t–—-"), "required") {
 		return requiredExperience, true
-	case "benefits", "what we offer", "compensation", "salary":
+	}
+	switch jobanalysis.HeadingCategory(label) {
+	case "preferred_qualifications":
+		return preferredExperience, true
+	case "required_qualifications":
+		return requiredExperience, true
+	case "other":
 		return unspecifiedExperience, true
-	case "responsibilities", "about us", "about the role", "who we are", "what you'll do", "what you’ll do", "how to apply":
+	case "duties", "overview":
 		return "", true
 	}
 	return "", false

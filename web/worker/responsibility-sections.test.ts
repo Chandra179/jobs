@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
 import { analysisVersion, extractJobAnalysis } from "../shared/job-analysis-extractor.ts"
+import { extractExperience } from "./experience.ts"
 import { observe } from "./signals.ts"
 import type { Posting } from "./types.ts"
 
@@ -57,4 +58,14 @@ test("uses eligible unlabelled action clauses without treating pitch or requirem
   assert.deepEqual(observe(posting, text)?.responsibilities, {
     "build-and-operate-services": "You will design APIs.",
   })
+})
+
+test("structured minimum overrides description and absent requirements remain unknown", () => {
+  const experience = { minimum_required_months: 0, requirements: [] }
+  assert.deepEqual(observe({ ...posting, experience }, "5 years of experience").experience, { none: "Employer minimum of 0 months" })
+  for (const heading of ["Preferred qualifications", "Preferred experience", "Nilai tambah", "Benefits"]) {
+    const description = heading + "\n5 years of experience"
+    const job = { ...posting, experience: extractExperience(posting.title, description) }
+    assert.deepEqual(observe(job, description).experience, {})
+  }
 })

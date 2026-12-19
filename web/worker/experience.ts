@@ -1,3 +1,4 @@
+import { headingCategory } from "../shared/job-analysis-extractor.ts"
 import type { Experience, Requirement } from "./types.ts"
 
 const durationNumber = String.raw`(?:[0-9]{1,3}(?:\.[0-9]{1,2})?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)`
@@ -12,12 +13,15 @@ const scoped = /^\s+(?:(?:in|with|using|as|of)(?:,\s*|\s+)(?:(?:a|an)\s+)?|(?:wo
 const experienceTerms = /\b(?:experience|years?|yrs?|months?|mos?)\b/i
 const words = "zero one two three four five six seven eight nine ten eleven twelve".split(" ")
 
-const sections = new Map<string, Requirement["level"] | "">([
-  ...["preferred", "preferred qualifications", "preferred requirements", "preferred skills", "desired qualifications", "nice to have", "nice-to-have", "bonus", "bonus points"].map((label) => [label, "preferred"] as const),
-  ...["required", "requirements", "minimum requirements", "minimum qualifications", "required qualifications", "basic qualifications", "qualifications", "what you need", "what you'll bring", "what you’ll bring", "what we look for", "what we're looking for", "what we’re looking for", "what we require"].map((label) => [label, "required"] as const),
-  ...["benefits", "what we offer", "compensation", "salary"].map((label) => [label, "unspecified"] as const),
-  ...["responsibilities", "about us", "about the role", "who we are", "what you'll do", "what you’ll do", "how to apply"].map((label) => [label, ""] as const),
-])
+function experienceSection(label: string): Requirement["level"] | "" | undefined {
+  if (label === "required") return "required"
+  switch (headingCategory(label)) {
+    case "preferred_qualifications": return "preferred"
+    case "required_qualifications": return "required"
+    case "other": return "unspecified"
+    case "duties": case "overview": return ""
+  }
+}
 
 function scopeOf(title: string, before: string, after: string): Requirement["scope"] | undefined {
   const match = /^['’]?\s+(?:or more\s+)?(?:of\s+)?((?:[\p{L}][\p{L}/-]*\s+){0,6}?)experience\b/u.exec(after)
@@ -56,7 +60,7 @@ export function extractExperience(title: string, text: string, structured?: numb
     let evidence = part.trim().replace(/\s+/gu, " ")
     const colon = evidence.indexOf(":")
     const label = (colon < 0 ? evidence : evidence.slice(0, colon)).replace(/^[#* \t–—-]+|[#* \t–—-]+$/gu, "").toLowerCase()
-    const nextSection = sections.get(label)
+    const nextSection = experienceSection(label)
     if (nextSection !== undefined) {
       section = nextSection
       evidence = colon < 0 ? "" : evidence.slice(colon + 1).trim()

@@ -21,5 +21,5 @@ export function roleSignals(title: string, description: string, analysis?: JobAn
     .some((quote) => recruitment.test(quote))) {
     roleSkills.push("Recruitment")
   }
-  return { name: role.name, analyzed: Boolean(description.trim()), skills: roleSkills, recruitment_checked: true }
+  return { name: role.name, analyzed: Boolean(description.trim()), skills: roleSkills, recruitment_checked: true, analysis_version: analysisVersion }
 }

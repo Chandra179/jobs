@@ -26,21 +26,24 @@ var skillPatterns = []struct {
 	{regexp.MustCompile(`(?i)\b(?:gcp|google cloud(?: platform)?)\b`), "Google Cloud"},
 	{regexp.MustCompile(`(?i)\b(?:golang|go (?:programming|language)|(?:written in|experience (?:with|in)) go)\b`), "Go"},
 	{regexp.MustCompile(`(?i)\bjava\b`), "Java"},
-	{regexp.MustCompile(`(?i)\bjavascript\b`), "JavaScript"},
+	{regexp.MustCompile(`(?i)\b(?:javascript|ecmascript)\b`), "JavaScript"},
 	{regexp.MustCompile(`(?i)\bkafka\b`), "Kafka"},
 	{regexp.MustCompile(`(?i)\b(?:kubernetes|k8s)\b`), "Kubernetes"},
 	{regexp.MustCompile(`(?i)\bmysql\b`), "MySQL"},
-	{regexp.MustCompile(`(?i)\bpostgres(?:ql)?\b`), "PostgreSQL"},
+	{regexp.MustCompile(`(?i)\b(?:postgres(?:ql)?|pgsql)\b`), "PostgreSQL"},
 	{regexp.MustCompile(`(?i)\bpython\b`), "Python"},
-	{regexp.MustCompile(`\b(?:React|(?i:react\.?js))\b`), "React"},
+	{regexp.MustCompile(`\b(?:React|(?i:react[. ]?js))\b`), "React"},
 	{regexp.MustCompile(`(?i)\bredis\b`), "Redis"},
 	{regexp.MustCompile(`(?i)\bsql\b`), "SQL"},
 	{regexp.MustCompile(`(?i)\bterraform\b`), "Terraform"},
-	{regexp.MustCompile(`(?i)\btypescript\b`), "TypeScript"},
+	{regexp.MustCompile(`(?i)\b(?:typescript|type script)\b`), "TypeScript"},
 }
 
 type PostingSignals struct {
 	Responsibilities            map[string]string `json:"responsibilities,omitempty"`
+	Experience                  map[string]string `json:"experience,omitempty"`
+	RequiredEducation           map[string]string `json:"required_education,omitempty"`
+	PreferredEducation          map[string]string `json:"preferred_education,omitempty"`
 	RequiredQualifications      map[string]string `json:"required_qualifications,omitempty"`
 	PreferredQualifications     map[string]string `json:"preferred_qualifications,omitempty"`
 	Skills                      []string          `json:"skills,omitempty"`
@@ -90,6 +93,9 @@ func extract(job aggregator.Job, byRole bool) PostingSignals {
 	}
 	result.HasResponsibilityCandidates = len(analysis.Duties) > 0
 	result.Responsibilities = themeQuotes(analysis.Duties, responsibilityThemes)
+	result.RequiredEducation = educationQuotes(analysis.RequiredQualifications)
+	result.PreferredEducation = educationQuotes(analysis.PreferredQualifications)
+	result.Experience = experienceQuotes(job.Experience)
 	result.RequiredQualifications = themeQuotes(analysis.RequiredQualifications, qualificationThemes)
 	result.PreferredQualifications = themeQuotes(analysis.PreferredQualifications, qualificationThemes)
 	return result

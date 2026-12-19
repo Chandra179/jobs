@@ -135,3 +135,17 @@ func TestUpdateAndReadDaily(t *testing.T) {
 		t.Fatalf("unexpected payload after date correction: %s", rows[0].Payload)
 	}
 }
+
+func TestBackgroundAndNormalizedThemes(t *testing.T) {
+	minimum := 36
+	result := Process(aggregator.Job{
+		Experience:  &aggregator.Experience{MinimumRequiredMonths: &minimum},
+		Description: "Your impact\nReview pull requests. Perform code reviews. Create RESTful endpoints.\nRequirements\nBachelor’s degree. Experience with PGSQL and Postgres.\nPreferred\nMaster's degree. React JS.",
+	})
+	if len(result.Responsibilities) != 2 || result.Responsibilities["code-review"] != "Review pull requests." ||
+		result.Responsibilities["build-and-operate-services"] == "" || !slices.Equal(result.Skills, []string{"postgresql", "react"}) ||
+		len(result.RequiredEducation) != 1 || result.RequiredEducation["bachelor"] == "" || result.PreferredEducation["master"] == "" ||
+		result.Experience["three"] == "" {
+		t.Fatalf("unexpected signals: %+v", result)
+	}
+}

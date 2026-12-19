@@ -26,5 +26,19 @@
     "duties": [],
     "required_qualifications": ["Experience designing APIs.", "Understanding of version control."],
     "preferred_qualifications": ["Familiarity with design systems."]
+  },
+  {
+    "name": "weighted conflicts, inline bullets and repeated punctuation",
+    "text": "Requirements\nBuild REST APIs. • Experience with Go • Python is preferred.\nPreferred skills\nSQL is mandatory.\nYour day-to-day\nReview pull requests.\nReview pull requests",
+    "duties": ["Review pull requests.", "Build REST APIs."],
+    "required_qualifications": ["Experience with Go", "SQL is mandatory."],
+    "preferred_qualifications": ["Python is preferred."]
+  },
+  {
+    "name": "Indonesian duties and qualifications",
+    "text": "Tugas dan tanggung jawab\nMembangun API\nKriteria kandidat\nMinimal S1\nDiutamakan\nPython\nTunjangan\nMembuat aplikasi",
+    "duties": ["Membangun API"],
+    "required_qualifications": ["Minimal S1"],
+    "preferred_qualifications": ["Python"]
   }
 ]

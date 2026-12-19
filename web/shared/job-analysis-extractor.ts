@@ -3,11 +3,15 @@ import { descriptionBlocks, hasDescriptionMarkup } from "./description-markup.ts
 import type { JobAnalysis } from "./job-analysis.ts"
 
 type Category = keyof typeof rules.headings
-type Section = Category | "unlabelled"
+type Section = Category | "unlabelled" | "required_skills"
 
 const canonical = (label: string) => label.toLowerCase().replaceAll("’", "'").replace(/[ \t]+/gu, " ")
 const categories = new Map(Object.entries(rules.headings).flatMap(([category, labels]) =>
   labels.map((label) => [canonical(label), category as Category] as const)))
+export function headingCategory(label: string) {
+  return categories.get(canonical(label.replace(/[:：?？]$/u, "").trim()))
+}
+
 const heading = new RegExp([...categories.keys()].sort((a, b) => b.length - a.length)
   .map((label) => label.replaceAll(" ", "[ \\t]+").replaceAll("'", "['’]")).join("|"), "giu")
 const leader = /^(?:[ \t#*_•▪■●‧・–—+【[\p{So}\p{Sk}-]|\uFE0F|\u200D)*(?:(?:\d+|[IVX]+)[.)、][ \t]*)?/u
@@ -16,6 +20,8 @@ const action = new RegExp("^(?:" + rules.action + ")", "iu")
 const required = new RegExp("^(?:" + rules.required + ")", "iu")
 const preferred = new RegExp("^(?:" + rules.preferred + ")", "iu")
 const preferredEnding = new RegExp(rules.preferred_ending, "iu")
+const imperative = new RegExp(rules.imperative, "iu")
+const explicitRequirement = new RegExp(rules.explicit_requirement, "iu")
 const futureDuty = /^(?:in this role,? +)?you(?:['’]ll| will)\b/iu
 const contact = /^(?:https?:\/\/|mailto:|(?:contact|phone|email|zalo|whatsapp|apply)\s*:)/iu
 const ignore = new RegExp(rules.ignore, "iu")
@@ -41,10 +47,30 @@ function* segments(line: string, initial: Section): Generator<{ section: Section
     const name = canonical(match[0])
     const next = categories.get(name) ?? "unlabelled"
     if (next !== "skills") section = next
-    else if (section !== "required_qualifications" && section !== "preferred_qualifications") section = "other"
+    else if (section === "required_qualifications" || section === "required_skills") section = "required_skills"
+    else if (section !== "preferred_qualifications") section = "other"
     start = name === "your journey as a" && !labelled ? line.length : end + suffix.length + (labelled ? 1 : 0)
   }
   yield { section, content: line.slice(start) }
+}
+
+// Score evidence independently of the heading. Strong imperatives can outweigh
+// a generic requirements heading. Leave ambiguous future statements unassigned.
+function classify(section: Section, quote: string, content: string) {
+  const w = rules.scoring
+  const task = section !== "required_skills" && (action.test(quote) || action.test(content))
+  if (section === "required_qualifications" && task && futureDuty.test(quote)) return
+  const duty = (section === "duties" ? w.section : 0) + (task ? w.action : 0)
+    + (task && imperative.test(content) ? w.imperative : 0)
+  const explicit = explicitRequirement.test(quote)
+  const need = (section === "required_qualifications" || section === "required_skills" ? w.section : 0)
+    + (required.test(quote) || required.test(content) ? w.requirement : 0)
+    + (explicit ? w.explicit_requirement : 0)
+  const bonus = (section === "preferred_qualifications" ? w.section : 0)
+    + (preferred.test(quote) || preferredEnding.test(quote) ? w.preference : 0)
+  if (bonus && !explicit && (section === "preferred_qualifications" || bonus > duty)) return "preferred_qualifications"
+  if (need > duty) return "required_qualifications"
+  if (duty > need) return "duties"
 }
 
 export function extractJobAnalysis(text: string): JobAnalysis {
@@ -57,18 +83,10 @@ export function extractJobAnalysis(text: string): JobAnalysis {
     const quote = raw.trim().replace(leader, "").replace(/[*_]+$/u, "").trim()
     if (section === "other" || contact.test(quote) || ignore.test(quote) || !/\p{L}/u.test(quote)) return
     const content = quote.replace(/^[^:：]{1,36}[:：][ \t]*/u, "")
-    const optional = section === "preferred_qualifications" || preferred.test(quote) || preferredEnding.test(quote)
-    const mandatory = required.test(quote) || required.test(content)
-    let category: "duties" | "required_qualifications" | "preferred_qualifications"
-    if (optional) category = "preferred_qualifications"
-    else if (mandatory) category = "required_qualifications"
-    else if (section === "required_qualifications") {
-      if (futureDuty.test(quote) && action.test(quote)) return
-      category = "required_qualifications"
-    } else if (section === "duties" || action.test(quote) || action.test(content)) category = "duties"
-    else return
+    const category = classify(section, quote, content)
+    if (!category) return
     const excerpt = Array.from(quote).slice(0, 400).join("").trimEnd()
-    const key = category + ":" + canonical(excerpt)
+    const key = category + ":" + canonical(excerpt).replace(/[.!。！]+$/u, "")
     const quotes = category === "duties" && section === "duties" ? explicitDuties : result[category]
     if (quotes.length >= 20 || seen.has(key)) return
     seen.add(key)
@@ -76,7 +94,7 @@ export function extractJobAnalysis(text: string): JobAnalysis {
   }
 
   const plain = hasDescriptionMarkup(text) ? descriptionBlocks(text) : text
-  for (const raw of plain.replace(/<!--[\s\S]*?-->/gu, "").split(/\r\n?|\n/u)) {
+  for (const raw of plain.replace(/<!--[\s\S]*?-->/gu, "").split(/[\r\n•▪■●]+/u)) {
     const line = raw.replace(leader, "")
     for (const part of segments(line, section)) {
       section = part.section

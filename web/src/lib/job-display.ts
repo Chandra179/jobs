@@ -1,3 +1,5 @@
+import responsibilityThemes from "../../../server/internal/processor/responsibility-themes.json"
+import educationThemes from "../../../server/internal/processor/education-themes.json"
 import qualificationThemes from "../../../server/internal/processor/qualification-themes.json"
 
 const skillLabels: Record<string, string> = {
@@ -7,12 +9,8 @@ const skillLabels: Record<string, string> = {
   react: "React", redis: "Redis", sql: "SQL", terraform: "Terraform", typescript: "TypeScript",
 }
 
-export const themeLabels: Record<string, string> = {
-  "build-and-operate-services": "Build and operate services",
-  "collaborate-across-teams": "Collaborate across teams",
-  "improve-reliability": "Improve reliability",
-  "mentor-and-lead-engineers": "Mentor and lead engineers",
-}
+export const themeLabels = Object.fromEntries(responsibilityThemes.map(([key, label]) => [key, label]))
+export const educationLabels = Object.fromEntries(educationThemes.map(([key, label]) => [key, label]))
 
 export function skillLabel(key: string) {
   return skillLabels[key] ?? key
