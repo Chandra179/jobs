@@ -60,15 +60,16 @@ web-typecheck:
 	$(NPM) --prefix web run typecheck
 
 cf-local: web-build
-	$(WRANGLER) d1 migrations apply DB -c "$(WRANGLER_CONFIG)" --local
-	$(WRANGLER) dev -c "$(WRANGLER_CONFIG)" --local --test-scheduled
+	$(WRANGLER) dev -c "$(WRANGLER_CONFIG)" --local
 
 cf-deploy: web-build
-	@if grep -q '00000000-0000-0000-0000-000000000000' "$(WRANGLER_CONFIG)"; then echo "Set the Cloudflare D1 database_id in $(WRANGLER_CONFIG)." >&2; exit 1; fi
+	@node deploy/verify-edge.mjs origin
+	@$(WRANGLER) secret list -c "$(WRANGLER_CONFIG)" --format json | node deploy/verify-edge.mjs secret
 	$(WRANGLER) deploy -c "$(WRANGLER_CONFIG)"
+	@node deploy/verify-edge.mjs public
 
 cf-parity: web-build
 	@: "$${JOBS_PARITY_DIR:?Set JOBS_PARITY_DIR to the absolute directory of the captured vendor JSON files}"
 	cp scripts/cloudflare-parity-queries.json "$$JOBS_PARITY_DIR/queries.json"
 	$(GO) test ./server/internal/jobs -run '^TestCloudflareReference$$' -count=1
-	npx --yes --package wrangler@$(WRANGLER_VERSION) -- node scripts/cloudflare-parity.mjs
+	node scripts/cloudflare-parity.mjs

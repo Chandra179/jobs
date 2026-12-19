@@ -27,4 +27,3 @@ badger/
 # Cloudflare local state and environment files
 .wrangler/
 .dev.vars*
-/wrangler.staged.jsonc

@@ -3,6 +3,19 @@ name: CI
 on: [push, pull_request, workflow_dispatch]
 
 jobs:
+  routing:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+      - name: Check the tunnel and report the current public backend during rollout
+        run: |
+          node deploy/verify-edge.mjs origin || echo "::warning::Jobs origin check failed"
+          node deploy/verify-edge.mjs public || echo "::warning::Jobs public cutover is pending"
+
   ci:
     runs-on: ubuntu-latest
     env:
@@ -20,9 +33,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --prefix web
 
-      - name: Test VPS SQLite import and API
+      - name: Test VPS SQLite initialization and API
         run: |
-          python3 deploy/test-import.py
+          python3 deploy/test-sqlite.py
           node --test deploy/*.test.mjs web/worker/*.test.ts
 
       - name: Frontend lint

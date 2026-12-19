@@ -1,4 +1,4 @@
-// The public Worker keeps the React assets and sends only the three Jobs API routes to Caddy.
+// The public Worker keeps the React assets and sends only the three Jobs API routes to the authenticated VPS origin.
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
@@ -15,7 +15,7 @@ export default {
         })
         if (result.headers.get("content-type")?.includes("application/json"))
           return new Response(result.body, { status: result.status, headers: {
-            "Content-Type": "application/json", "Cache-Control": "no-store",
+            "Content-Type": "application/json", "Cache-Control": "no-store", "X-Jobs-Backend": "vps-sqlite",
           } })
       } catch {
         console.error("Jobs VPS unavailable")

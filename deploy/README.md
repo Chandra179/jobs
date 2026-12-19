@@ -1,7 +1,6 @@
 # Jobs on VPS SQLite
 
-The existing Cloudflare Worker and D1 stay active until cutover. The VPS runs
-the same TypeScript API, feed leases and search SQL using Node 24 and SQLite
+The VPS runs the TypeScript API, feed leases and search SQL using Node 24 and SQLite
 FTS5. The edge Worker keeps the web assets and forwards only the three Jobs
 GET endpoints. The local Go backend remains available for development.
 
@@ -28,82 +27,49 @@ the running origin.
 ## Check and prepare
 
 Run from the Jobs repository root. Use Python 3 with SQLite FTS5, Node 24,
-rootless Podman, user systemd with lingering, Caddy and the existing tunnel.
+rootless Podman, user systemd with lingering, and the existing tunnel.
 
 ```sh
 npm ci --prefix web
 npm run build --prefix web
-python3 deploy/test-import.py
+python3 deploy/test-sqlite.py
 node --test deploy/*.test.mjs
 ```
 
-1. Install deploy/jobs.caddy in /etc/caddy/sites, validate the complete Caddyfile
-   and reload Caddy. Route jobs-api.chan179.com through the existing tunnel to
-   http://127.0.0.1:8080 with the original Host header. Bypass edge caching on
-   this origin hostname. Keep port 8300 on loopback.
-2. Create ~/.config/jobs and ~/.local/share/jobs with mode 0700. Store a random
-   32-byte hex JOBS_ORIGIN_TOKEN in ~/.config/jobs/runtime.env (0600), along
-   with JOBS_REFRESH=off and the existing JOOBLE_API_KEY and OPENWEBNINJA_API_KEY
-   if enabled. Use the original secret store for vendor keys. Set the same
-   JOBS_ORIGIN_TOKEN as a secret on the jobs Worker before switching.
-   Keep the D1 export credential out of this file and the runtime container.
-3. Wait for D1 read quota to be available. Suspend automatic Worker deploys
-   during the switch. Keep the current D1 commit for rollback. Run Wrangler
-   authenticated to the Jobs account. Build the frontend before deploying.
+## SQLite and tunnel
 
-## Start fresh without D1
-
-Use this path instead of the copy steps when preserving the historical listings
-is unnecessary. It leaves the old database untouched. Run the preparation
-checks, set JOBS_REFRESH=on in the private runtime file and run:
+Use `~/.config/jobs/runtime.env` (0600) for a random 32-byte hex
+`JOBS_ORIGIN_TOKEN`, `JOBS_REFRESH=on`, and optional `JOOBLE_API_KEY`
+and `OPENWEBNINJA_API_KEY`. Keep the parent directory private. Initialize
+only on a new host. The initializer refuses to replace an existing file.
 
 ```sh
 python3 deploy/init-sqlite.py "$HOME/.local/share/jobs/jobs.db"
 deploy/compose/install-service
 ```
 
-Initialization refuses to overwrite an existing database. On empty startup the
-service tries public feeds in sequence until one provides active listings.
-Scheduled refreshes fill the remaining sources. Keep optional vendor keys off
-until the old scheduler stops, respecting vendor cooldowns. Verify authenticated
-search, sources and insights, then follow the switch and backup steps below
-starting at step 4. Replace the production build trigger's deployment command
-with the Wrangler deploy command alone before deploying the edge configuration.
+Route `jobs-api.chan179.com` on the existing Cloudflare Tunnel directly to
+`http://127.0.0.1:8300` with path `^/api/jobs/(search|insights|sources)$`.
+Keep the service bound to loopback and disable caching on this hostname.
+The website `jobs.chan179.com` stays on the jobs Worker.
 
-## Copy and switch
+## Publish the edge
 
-1. Run `node deploy/stage.mjs pause` then
-   `npx wrangler deploy --config wrangler.staged.jsonc`. This keeps D1 reads
-   available. Verify both cron triggers have cleared and outstanding writes
-   have drained before copying. Allow for Cloudflare propagation.
-2. In a shell with CLOUDFLARE_ACCOUNT_ID and a temporary D1 read token in
-   CLOUDFLARE_API_TOKEN, run
-   `python3 deploy/import-d1.py "$HOME/.local/share/jobs/jobs.db"`.
-   Revoke the temporary token after use. The importer reads the six application
-   tables in pages, rebuilds FTS5 via triggers and checks counts, integrity,
-   foreign keys and feed state. It refuses to overwrite a file. If jobs or
-   classifications are missing or queries fail, stop and restore the previous
-   Worker before investigating. Keep the original D1 database.
-3. Run `deploy/compose/install-service`. Verify /ready locally and a 403 for
-   anonymous origin requests. With the bearer secret, compare sources, search
-   totals, filtered search and historical insights with the current public API.
-   Check memory under realistic load with `podman stats --no-stream jobs-api`.
-4. Run `node deploy/stage.mjs vps`, inspect wrangler.staged.jsonc and deploy
-   with `npx wrangler deploy --config wrangler.staged.jsonc`. Check the public
-   site and API again. Promote the staged file to wrangler.jsonc in Git before
-   resuming automatic deployments, and remove any D1 migration command from
-   the Cloudflare build. Keep the old configuration in Git history.
-5. Change JOBS_REFRESH to on and restart jobs-api.service with systemctl --user.
-   Verify the next feed updates and check that D1 reads from Jobs have stopped.
-   Monitor memory during the Stripe refresh. The 512 MiB container limit is
-   provisional. The service only runs scheduled slots while online.
-6. Schedule regular backups outside the mounted volume with
-   `python3 deploy/backup.py "$HOME/.local/share/jobs/jobs.db" NEW_BACKUP_PATH`.
-   Keep a separate off-host copy and test restores before retiring D1.
+Set the matching Worker secret from the VPS in an authenticated Wrangler
+session. The command reads the value from the runtime file without printing it.
 
-## Rollback
+```sh
+sed -n 's/^JOBS_ORIGIN_TOKEN=//p' "$HOME/.config/jobs/runtime.env" | npx --yes wrangler@4.170.0 secret put JOBS_ORIGIN_TOKEN --name jobs
+```
 
-Stop VPS refreshes first. Back up SQLite. Restore the original Worker code,
-D1 binding and both triggers from the pre-switch commit, then verify search
-and feed leases. D1 is frozen at copy time. Reconcile newer SQLite history
-before a delayed rollback and respect any outstanding vendor request limits.
+Use `make web-install` and `make cf-deploy` in Workers Builds on main.
+Replace any older deployment command. The preflight expects anonymous
+origin access to return 403 and the secret to be configured. After publishing,
+`node deploy/verify-edge.mjs public` checks the three public endpoints
+and their VPS response marker. Only the VPS schedules imports.
+
+## Backups
+
+Run `python3 deploy/backup.py "$HOME/.local/share/jobs/jobs.db" NEW_BACKUP_PATH`
+outside the mounted directory. Keep an off-host copy and test restores.
+A new database starts collecting history from its first feed refresh.

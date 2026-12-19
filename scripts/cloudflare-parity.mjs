@@ -1,9 +1,13 @@
 import assert from "node:assert/strict"
-import { existsSync } from "node:fs"
-import { readFile, readdir, realpath } from "node:fs/promises"
-import { createRequire } from "node:module"
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { DatabaseSync } from "node:sqlite"
 import { isDeepStrictEqual } from "node:util"
-import { delimiter, join, resolve } from "node:path"
+import { join } from "node:path"
+import { openStore } from "../deploy/sqlite.mjs"
+import app from "../web/worker/index.ts"
+import { feeds, refreshCron, scheduledFeed } from "../web/worker/feeds.ts"
+import { refreshFeed } from "../web/worker/refresh.ts"
 
 function difference(actual, expected, path = "response") {
   if (isDeepStrictEqual(actual, expected)) return ""
@@ -17,10 +21,10 @@ function difference(actual, expected, path = "response") {
     let index = 0
     while (index < Math.max(actual.length, expected.length) && actual[index] === expected[index]) index++
     const start = Math.max(0, index - 25)
-    return path + " at character " + index + ": Worker " + JSON.stringify(actual.slice(start, index + 45))
+    return path + " at character " + index + ": Node " + JSON.stringify(actual.slice(start, index + 45))
       + ", Go " + JSON.stringify(expected.slice(start, index + 45))
   }
-  return path + ": Worker " + JSON.stringify(actual)?.slice(0, 200) + ", Go " + JSON.stringify(expected)?.slice(0, 200)
+  return path + ": Node " + JSON.stringify(actual)?.slice(0, 200) + ", Go " + JSON.stringify(expected)?.slice(0, 200)
 }
 
 const fixtures = process.env.JOBS_PARITY_DIR
@@ -31,105 +35,43 @@ const rawFeeds = {
   "https://himalayas.app/jobs/api/search": await fixture("himalayas.json"),
 }
 const expected = JSON.parse(await fixture("go-results.json"))
-const config = JSON.parse(await readFile("wrangler.jsonc", "utf8"))
-
-// Use the exact runtime and bundler pulled in by the pinned Wrangler CLI.
-const cli = (process.env.PATH ?? "").split(delimiter).map((dir) => join(dir, "wrangler")).find(existsSync)
-if (!cli) throw new Error("Run this test with Wrangler on PATH.")
-const fromWrangler = createRequire(await realpath(cli))
-const { build } = fromWrangler("esbuild")
-const { Miniflare, convertV4MiniflareOptions } = fromWrangler("miniflare")
-let runtime
+const dir = await mkdtemp(join(tmpdir(), "jobs-parity-"))
+const path = join(dir, "jobs.db")
+let db
 try {
-  // A test-only RPC export provides deterministic time and allows a failed
-  // refresh to be tested without exposing an ingestion route in production.
-  const bundle = await build({
-    stdin: {
-      contents: `
-        import app from "./web/worker/index.ts";
-        import { refreshFeed } from "./web/worker/refresh.ts";
-        import { feeds, scheduledFeed } from "./web/worker/feeds.ts";
-        export default {
-          ...app,
-          async fetch(request, env) {
-            const url = new URL(request.url);
-            if (url.pathname === "/test/rotation") {
-              const cron = url.searchParams.get("cron");
-              const hour = Math.floor(Date.now() / 3600000) * 3600000;
-              return Response.json({
-                configured: feeds.map(feed => feed.source),
-                scheduled: Array.from({ length: 20 }, (_, slot) => scheduledFeed(cron, hour + slot * 180000)?.source)
-              });
-            }
-            if (url.pathname === "/test/scheduled") {
-              await app.scheduled({ cron: url.searchParams.get("cron"), scheduledTime: Number(url.searchParams.get("time")) }, env);
-              return new Response(null, { status: 204 });
-            }
-            if (url.pathname === "/test/refresh") {
-              try {
-                await refreshFeed(env.DB, feeds.find(feed => feed.source === url.searchParams.get("source")), fetch, Number(url.searchParams.get("now")));
-                return new Response(null, { status: 204 });
-              } catch (error) {
-                return new Response(String(error), { status: 500 });
-              }
-            }
-            return app.fetch(request, env);
-          }
-        };
-      `,
-      resolveDir: resolve("."),
-      loader: "ts",
-    },
-    write: false, bundle: true, format: "esm", platform: "browser",
-  })
+  const sqlite = new DatabaseSync(path)
+  try {
+    for (const file of (await readdir("cloudflare/migrations")).filter(name => name.endsWith(".sql")).sort())
+      sqlite.exec(await readFile(join("cloudflare/migrations", file), "utf8"))
+  } finally {
+    sqlite.close()
+  }
+  db = openStore(path)
   const calls = new Map()
   const override = new Map()
-  runtime = new Miniflare(convertV4MiniflareOptions({
-    modules: true, script: bundle.outputFiles[0].text, compatibilityDate: config.compatibility_date,
-    d1Databases: { DB: "jobs-parity" },
-    assets: {
-      directory: config.assets.directory,
-      binding: config.assets.binding,
-      routerConfig: {
-        has_user_worker: true,
-        static_routing: { user_worker: [...config.assets.run_worker_first, "/test/*"] },
-      },
-      assetConfig: { not_found_handling: config.assets.not_found_handling },
-    },
-    outboundService(request) {
-      const url = request.url
-      if (!(url in rawFeeds)) throw new Error("Unexpected vendor URL: " + url)
-      calls.set(url, (calls.get(url) ?? 0) + 1)
-      return override.get(url) ?? new Response(rawFeeds[url], { headers: { "Content-Type": "application/json" } })
-    },
-  }))
-  const db = await runtime.getD1Database("DB")
-  for (const file of (await readdir("cloudflare/migrations")).filter((name) => name.endsWith(".sql")).sort()) {
-    const migration = await readFile(join("cloudflare/migrations", file), "utf8")
-    const statements = migration.trim().split(/;\n(?=\n|CREATE|INSERT)/).map((sql) => db.prepare(sql.trim()))
-    await db.batch(statements)
-  }
-
   const stripeURL = Object.keys(rawFeeds)[0]
-  const invoke = (route) => runtime.dispatchFetch("http://localhost" + route)
-  const refresh = (source, time) => invoke("/test/refresh?source=" + source + "&now=" + time)
-  assert.equal(config.triggers.crons.length, 1)
-  const rotation = await (await invoke("/test/rotation?cron=" + encodeURIComponent(config.triggers.crons[0]))).json()
-  assert.equal(rotation.configured.length, 20)
-  assert.deepEqual(rotation.scheduled.sort(), rotation.configured.sort())
-  const hourStart = Math.floor(Date.now() / 3_600_000) * 3_600_000
-  for (const minute of [0, 15]) {
-    const response = await invoke("/test/scheduled?cron=" + encodeURIComponent(config.triggers.crons[0]) +
-      "&time=" + (hourStart + minute * 60_000))
-    assert.equal(response.status, 204, await response.text())
+  const invoke = route => app.fetch(new Request("http://localhost" + route), { DB: db })
+  const vendor = async input => {
+    const url = input instanceof Request ? input.url : String(input)
+    if (!Object.hasOwn(rawFeeds, url)) throw new Error("Unexpected vendor URL: " + url)
+    calls.set(url, (calls.get(url) ?? 0) + 1)
+    return override.get(url) ?? new Response(rawFeeds[url], { headers: { "Content-Type": "application/json" } })
+  }
+  const refresh = async (source, time) => {
+    try {
+      await refreshFeed(db, feeds.find(feed => feed.source === source), vendor, time)
+      return new Response(null, { status: 204 })
+    } catch (error) {
+      return new Response(String(error), { status: 500 })
+    }
   }
   const now = Date.now()
-  for (const route of ["/", "/jobs", "/saved"]) {
-    const response = await runtime.dispatchFetch("http://localhost" + route, { headers: { "Sec-Fetch-Mode": "navigate" } })
-    assert.equal(response.status, 200)
-    assert.match(await response.text(), /<title>Jobs<\/title>/)
+  const hourStart = Math.floor(now / 3_600_000) * 3_600_000
+  for (const minute of [0, 15]) {
+    const time = hourStart + minute * 60_000
+    const response = await refresh(scheduledFeed(refreshCron, time).source, time)
+    assert.equal(response.status, 204, await response.text())
   }
-  console.log("PASS both scheduled handlers and frontend routes in the Cloudflare runtime")
   let errors = 0
   for (const [query, go] of Object.entries(expected)) {
     const response = await invoke("/api" + query)
@@ -139,7 +81,7 @@ try {
       if (response.ok) {
         for (const day of [...(go.body.days ?? []), ...(result.days ?? [])]) {
           delete day.updated_at
-          // The Worker classifies sections before matching duties. The Go
+          // The Node classifies sections before matching duties. The Go
           // reference retains its original extractor.
           delete day.payload.responsibilities
           delete day.payload.posts_with_responsibility_candidates
@@ -209,5 +151,6 @@ try {
   assert.equal(sum(daysAfter), sum(insightsBefore), "a corrected date moves the observation without duplicating it")
   console.log("PASS corrected listing date and description update the search index and insights")
 } finally {
-  await runtime?.dispose()
+  db?.close()
+  await rm(dir, { recursive: true })
 }

@@ -68,7 +68,7 @@ export function marketWrites(db: Database, rows: ReturnType<typeof classify>[]) 
   ]
 }
 
-// Worker deployments and D1 migrations can arrive in either order.
+// API deployments and SQLite migrations can arrive in either order.
 export async function marketReady(db: Database) {
   return Boolean(await db.prepare(`SELECT count(*) FROM sqlite_master WHERE type='table'
     AND name IN ('company_industries','job_classifications') HAVING count(*)=2`).first())

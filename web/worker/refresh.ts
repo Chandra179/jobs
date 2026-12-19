@@ -9,8 +9,7 @@ import { eligibleRow, jsonRows, normalize, postingIdentity, record, text, xmlRow
 
 const hour = 60 * 60 * 1000
 const maxResponseBytes = 32 * 1024 * 1024
-// D1 allows up to 2 MB for a bound string. A larger chunk also accommodates
-// provider listings with unusually long descriptions without truncation.
+// Bound the size of each SQLite batch while allowing long job descriptions.
 const maxBatchBytes = 1_000_000
 const encode = new TextEncoder()
 // Bump when stored normalization or signals need rebuilding from the feed.

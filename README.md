@@ -167,15 +167,14 @@ and `classified_posts` per UTC day. The chart displays daily totals. Pending is 
 or conflicting evidence. Employer industry uses explicit employer fields, exact
 company aliases, then employer descriptions. Job titles only determine job function.
 
-Apply the new database migrations before deploying the updated code. For D1,
-run `npx wrangler d1 migrations apply DB --remote` before deploying the Worker.
+Apply SQLite schema updates before deploying the API.
 Each scheduled tick processes up to 100 historical listings, newest first,
 including inactive listings. Each batch also rebuilds role and skill counts.
 The Go server uses the SQLite migrations and daily refresh. Older Go observations
 without original job documents remain pending until seen again.
 
 Increment `version` in `server/internal/processor/market.json` whenever rules
-change. For D1, check pending records and prioritize unmapped employers with
+change. For SQLite, check pending records and prioritize unmapped employers with
 the following queries, replacing 1 with the current version.
 
 ```sql
@@ -194,10 +193,9 @@ current browser.
 
 Job details group source quotes into duties, required qualifications, and
 preferred qualifications. Search results expose these groups in the
-`analysis` object. The Worker analyzes new listings during ingestion and
+`analysis` object. The VPS analyzes new listings during ingestion and
 reprocesses up to 100 stored listings per scheduled invocation, including
-listings that have left their feeds. Apply the D1 migrations and deploy the
-Worker to start the backfill. To check its progress in D1, run:
+listings that have left their feeds. Check backfill progress in SQLite with the following query.
 
 ```sql
 SELECT coalesce(json_extract(doc, '$.analysis.version'), 0) AS version, count(*) AS jobs
@@ -216,65 +214,46 @@ make web-typecheck
 make web-build
 ```
 
-See [VPS deployment and D1 migration](deploy/README.md) for the SQLite service and cutover procedure.
+### Production on VPS SQLite
 
-### Cloudflare Workers and D1
+The Worker serves React assets and forwards search, sources and insights
+to the authenticated Node API. The VPS owns scheduled imports and stores
+jobs, feed leases, full-text search and insights in SQLite.
+See [deployment and verification](deploy/README.md).
 
-The Worker serves the React app and handles `/api/jobs/search` and
-`/api/jobs/insights` directly against D1. The Cloudflare build uses TypeScript
-and needs no Go runtime. The Go service remains available for comparing results.
-
-One Cron Trigger runs every three minutes and rotates through the 20 feeds.
+The VPS scheduler runs every three minutes and rotates through the 20 feeds.
 Stripe runs on the hour and Himalayas at minute 15 (UTC). Remotive refreshes
 every six hours. A shared trigger alternates between Fungsi.id and Jooble every six minutes, with
 an hourly refresh limit. It reads the latest page of open Indonesian jobs via
 Fungsi.id’s public MCP, keeps the Fungsi.id posting links, and needs no API key.
 
-To enable **Jooble Indonesia**, set the runtime secret with
-`npx wrangler secret put JOOBLE_API_KEY` on the jobs Worker. The Worker checks
+Set `JOOBLE_API_KEY` in the VPS runtime file for **Jooble Indonesia**. The scheduler checks
 each Indonesian feed every 12 minutes. Jooble requests one page for
-`software engineer` in Indonesia. D1 reserves the hour before the POST,
-limiting this Worker to 24 attempts per day, including failures. Searches,
-filters and pagination read D1 without consuming the Jooble quota.
+`software engineer` in Indonesia. SQLite reserves the hour before the POST,
+limiting the scheduler to 24 attempts per day, including failures. Searches,
+filters and pagination read SQLite without consuming the Jooble quota.
 
 To enable **JSearch Indonesia**, subscribe to JSearch on OpenWeb Ninja and set
-the Worker secret with `npx wrangler secret put OPENWEBNINJA_API_KEY` or use
-Cloudflare → Workers & Pages → jobs → Settings → Variables and Secrets.
-For local Wrangler development use the same name in `.dev.vars`.
-Without a key the Worker skips JSearch and hides it in the platform picker.
+the VPS runtime variable `OPENWEBNINJA_API_KEY`. Restart the service after key changes.
+Without a key the API skips JSearch and hides it in the platform picker.
 
-The trigger at minute 00 checks the D1 lease hourly. At most once every 12 hours,
-the Worker requests the first three pages of `lowongan kerja di Indonesia`
+The trigger at minute 00 checks the SQLite lease hourly. At most once every 12 hours,
+the scheduler requests the first three pages of `lowongan kerja di Indonesia`
 (`country=id`) from [search-v2](https://www.openwebninja.com/api/jsearch/docs#GET/search-v2).
 This snapshots up to 30 jobs. Each page costs one credit, so scheduled usage is
 at most 186 credits per 31 days on the [200/month free plan](https://www.openwebninja.com/api/jsearch).
-Browsing and filtering use D1 only. No extra detail or salary requests are made.
+Browsing and filtering use SQLite only. No extra detail or salary requests are made.
 
 Search reads the latest successful snapshot and reports a stale source for up to 24 hours
 after a failed refresh. Older observations stay in the daily insights after
 their listings leave the feed. Unchanged feed responses skip reprocessing.
-Changed feeds update the search index and affected insight dates in one D1
-transaction. Measure refresh CPU on your Cloudflare plan before relying on it
-for production. The first Stripe import is a full board download and local
-tests do not enforce the hosted Workers Free CPU limit.
+Changed feeds update the search index and affected insight dates in one SQLite
+transaction.
 
-#### Local Workers development
+#### Parity checks
 
-Install the frontend dependencies and run `make cf-local` to build the UI,
-apply the local D1 migrations, and start Wrangler on port 8787. To populate
-the local database, invoke the Cron Trigger from Local Explorer. Supply an
-epoch timestamp in the feed's UTC slot. The example uses Stripe's slot.
-
-```sh
-stripe_slot=$(( $(date +%s) / 3600 * 3600000 ))
-curl --fail -X POST 'http://localhost:8787/cdn-cgi/local/explorer/api/local/scheduled?worker=jobs' \
-  -H 'Content-Type: application/json' \
-  --data "{\"cron\":\"*/3 * * * *\",\"scheduled_time\":$stripe_slot}"
-```
-
-Run the parity comparison with both vendor responses saved in a single
-directory. The test uses those exact responses in Go and in a local Cloudflare
-runtime with an isolated D1 database:
+Run the Go and Node 24 comparison against an isolated SQLite database
+using two captured vendor responses.
 
 ```sh
 capture_dir=$(mktemp -d)
@@ -289,28 +268,7 @@ The Worker serves the app and API at `https://jobs.chan179.com`. The
 `chan179.com` zone must be active in the Cloudflare account deploying the
 Worker. Cloudflare manages the custom domain's DNS record and TLS certificate.
 
-##### Cloudflare Workers Builds
-
-In [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages), open the existing `jobs` Worker and select **Settings → Builds**.
-Connect `Chandra179/jobs` or edit its existing connection. Use the repository root, production branch `main`, build command `make web-install` and deploy command `make cf-deploy`.
-GitHub Actions runs checks independently. Workers Builds starts on push without waiting for those checks.
-
-Keep the existing D1 binding. Apply any required schema migrations separately before deploying code that depends on them. Pause automatic deployments during the [SQLite cutover](deploy/README.md).
-
-##### Manual setup for a new environment
-
-Authenticate with Wrangler, create a D1 database named `jobs`, and replace
-the placeholder `database_id` in `wrangler.jsonc` with its ID. Apply the D1
-migration before deploying. Leave `VITE_API_BASE_URL` unset or set it to
-`/api` so the browser calls the Worker on the same origin.
-
-```sh
-npx --yes wrangler@4.170.0 login
-npx --yes wrangler@4.170.0 d1 create jobs
-npx --yes wrangler@4.170.0 d1 migrations apply DB --remote
-make cf-deploy
-```
-
-The first Cron runs populate the production database. Existing SQLite insights
-are separate, so a fresh D1 database starts with the history it collects from
-the configured feeds.
+Configure Workers Builds for `Chandra179/jobs` on `main` with the repository root,
+`make web-install` and `make cf-deploy`. Leave `VITE_API_BASE_URL` unset for
+same-origin requests. Follow the [deployment guide](deploy/README.md)
+for the tunnel, Worker secret, preflight checks and database backups.
