@@ -1,0 +1,38 @@
+name: Verify live icon
+on:
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Check published HTML, SVG and navigation bundle
+        run: |
+          python3 -u - <<'PY'
+          import hashlib, re, time, urllib.request
+          site = "https://jobs.chan179.com"
+          icon = "jobs-check.svg"
+          def get(path):
+              with urllib.request.urlopen(site + path, timeout=12) as response:
+                  return response.read(12000000)
+          for attempt in range(16):
+              try:
+                  page = get("/").decode()
+                  links = re.findall(r'<link[^>]+rel="icon"[^>]+href="([^"]+)"', page)
+                  print("Live favicon:", str(links)[:120])
+                  data = get("/" + icon)
+                  match = hashlib.sha256(data).hexdigest() == "c22310dad0c99ed9d1adb3d6a8d4a98f08ecca49115585d1d335e03c22d372e3"
+                  print("SVG matches main:", match)
+                  paths = re.findall(r'(?:src|href)="(/assets/[\w.-]+\.js)"', page)
+                  found = any(icon.encode() in get(path) for path in paths[:12])
+                  print("Navigation bundle references icon:", found)
+                  if "/" + icon in links and match and found:
+                      raise SystemExit(0)
+              except Exception as exc:
+                  print(str(exc)[:150])
+              if attempt < 15:
+                  time.sleep(20)
+          raise SystemExit(1)
+          PY
