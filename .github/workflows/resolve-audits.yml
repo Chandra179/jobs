@@ -1,0 +1,42 @@
+name: Resolve dependency updates
+on:
+  push:
+    branches: [ci/resolve-audits-03b540f]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.x'
+      - name: Update npm dependencies
+        working-directory: web
+        run: |
+          npm pkg set dependencies.react-router-dom=7.18.8 devDependencies.shadcn=4.24.1 devDependencies.vite=8.4.4
+          npm install --package-lock-only --ignore-scripts --no-audit
+          npm audit fix --package-lock-only --ignore-scripts --audit-level=high
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Update Go dependencies
+        if: always()
+        run: |
+          go get golang.org/x/net@v0.64.0 go.opentelemetry.io/otel/trace@v1.47.0 github.com/klauspost/compress@v1.20.2 github.com/quic-go/quic-go@v0.59.1
+          go mod tidy
+      - name: Show dependency changes
+        if: always()
+        run: |
+          echo BEGIN_PARENT
+          git cat-file commit HEAD^
+          echo END_PARENT
+          echo BEGIN_PATCH
+          git diff --no-color -- web/package.json web/package-lock.json go.mod go.sum
+          echo END_PATCH
