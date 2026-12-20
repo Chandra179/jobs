@@ -371,7 +371,6 @@
 .skill-track span { display: block; height: 100%; min-width: 3px; border-radius: inherit; background: #649574; }
 .panel-empty { margin-top: 17px; color: var(--muted-ink); font-size: .85rem; }
 .posting-insights-panel { margin-top: 18px; padding: 21px 23px; }
-.insight-note, .daily-skills caption { margin: 14px 0 10px; color: var(--muted-ink); font-size: .82rem; text-align: left; }
 .daily-skills { overflow-x: auto; }
 .daily-skills table { width: 100%; border-collapse: collapse; text-align: right; font-size: .85rem; font-variant-numeric: tabular-nums; }
 .daily-skills :is(th, td) { padding: 9px 6px; border-bottom: 1px solid var(--line); }
@@ -390,7 +389,6 @@
 .posting-insights-tabs button:is(:hover, [aria-selected="true"]) { color: var(--forest); }
 .posting-insights-tabs button[aria-selected="true"]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; background: var(--forest); }
 .posting-insights-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(20px, 3.5vw, 36px); align-items: start; margin-top: 20px; }
-.theme-heading { display: flex; justify-content: space-between; padding: 0 12px 7px; color: var(--muted-ink); font-size: .75rem; font-weight: 700; }
 .theme-group + .theme-group { margin-top: 12px; }
 .theme-group h3 { padding: 5px 12px; font-size: .81rem; font-weight: 800; }
 .theme-group .panel-empty { margin: 0; padding: 5px 12px; }

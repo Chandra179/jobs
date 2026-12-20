@@ -88,10 +88,6 @@ export function JobPostingInsights({ date, dateLabel, posting }: {
           const saved = selection[id]
           return (
             <Tabs.Content key={id} value={id}>
-              {posting && id === "responsibilities" && posting.posts_with_responsibility_candidates !== undefined &&
-                <p className="insight-note">Found duties in {posting.posts_with_responsibility_candidates} postings.
-                  {" "}Matched known themes in {posting.posts_matching_tracked_themes}.</p>}
-              {posting && id === "education" && <p className="insight-note">A posting can list several acceptable degrees.</p>}
               {posting ? (
                 <ThemeList groups={groups.map((group) => ({
                   ...group,
@@ -118,7 +114,6 @@ function DailySkills({ posting }: { posting?: Day }) {
   return (
     <div className="daily-skills">
       <table>
-        <caption>Posting counts by skill. A posting may mention a skill in both qualification groups.</caption>
         <thead><tr><th>Skill</th><th>Mentioned</th><th>Required</th><th>Preferred</th></tr></thead>
         <tbody>{rows.map(([key, count]) => (
           <tr key={key}>
@@ -157,7 +152,6 @@ function ThemeList({ groups, label, selectedKey, onSelect }: {
   return (
     <div className="posting-insights-layout">
       <div>
-        {current && <div className="theme-heading" aria-hidden="true"><span>Theme</span><span>Posts</span></div>}
         {sections.map(({ field, heading, empty, rows }) => (
           <div className="theme-group" key={field}>
             {heading && <h3>{heading}</h3>}
