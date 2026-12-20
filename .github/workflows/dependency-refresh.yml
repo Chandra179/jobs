@@ -18,7 +18,7 @@ jobs:
       - name: Resolve compatible dependency versions
         working-directory: web
         run: |
-          npm pkg set devDependencies.typescript-eslint=8.76.0
+          npm pkg set devDependencies.typescript-eslint=8.76.0 devDependencies.eslint=10.17.0
           npm install --package-lock-only --ignore-scripts --no-audit
           npm audit fix --package-lock-only --ignore-scripts
       - name: Show dependency changes
