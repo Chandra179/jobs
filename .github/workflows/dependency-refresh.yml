@@ -1,0 +1,36 @@
+name: Verify dependency refresh
+on:
+  push:
+    branches: [ci/security-refresh-fbb4a41]
+permissions:
+  contents: read
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.x'
+      - name: Resolve compatible dependency versions
+        working-directory: web
+        run: |
+          npm pkg set devDependencies.typescript-eslint=8.76.0
+          npm install --package-lock-only --ignore-scripts --no-audit
+          npm audit fix --package-lock-only --ignore-scripts
+      - name: Show dependency changes
+        if: always()
+        run: |
+          echo BEGIN_PATCH
+          git diff --no-color -- web/package.json web/package-lock.json
+          echo END_PATCH
+      - name: Test and build
+        working-directory: web
+        run: |
+          npm ci --no-audit
+          npm run lint --if-present
+          npm test --if-present
+          npm run build
