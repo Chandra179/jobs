@@ -61,9 +61,11 @@ jobs:
       - name: Identify Go toolchain and cache locations
         id: go
         run: |
-          echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
-          echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
-          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$(go env GOVERSION)"
+            echo "modules=$(go env GOMODCACHE)"
+            echo "build=$(go env GOCACHE)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Restore Go modules
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
