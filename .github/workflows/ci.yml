@@ -18,18 +18,29 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  WEB: ghcr.io/chandra179/jobs-web:${{ github.sha }}
+  API: ghcr.io/chandra179/jobs-api:${{ github.sha }}
+
 jobs:
   frontend:
+    outputs:
+      digest: ${{ steps.checksum.outputs.digest }}
+      attempt: ${{ github.run_attempt }}
     if: github.event_name != 'workflow_dispatch' || !inputs.redeploy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24.x'
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            web/package.json
 
       - name: Install frontend dependencies
         run: npm ci --prefer-offline --timing --prefix web
@@ -45,12 +56,39 @@ jobs:
 
       - name: Frontend build
         run: npm run build --prefix web
+      - name: Package the checked frontend without rebuilding
+        run: |
+          mkdir -p "$RUNNER_TEMP/prebuilt/app/web/dist"
+          cp -a web/dist/. "$RUNNER_TEMP/prebuilt/app/web/dist/"
+          docker buildx build --load --build-arg ASSETS=prebuilt \
+            --build-context prebuilt="$RUNNER_TEMP/prebuilt" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$WEB" -f deploy/compose/Containerfile.web .
+
+      - name: Export web image
+        id: checksum
+        run: |
+          docker save -o "$RUNNER_TEMP/web.tar" "$WEB"
+          echo "digest=$(sha256sum "$RUNNER_TEMP/web.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: web-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/web.tar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
 
   ci:
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [lint, race]
     if: github.event_name != 'workflow_dispatch' || !inputs.redeploy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
@@ -71,75 +109,127 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ steps.go.outputs.modules }}
-          key: jobs-mod-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: jobs-mod-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.mod', 'go.sum') }}
 
       - name: Restore Go build artifacts
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ steps.go.outputs.build }}
-          key: jobs-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: jobs-build-v2-${{ matrix.task }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('go.mod', 'go.sum') }}
 
       - name: Download locked dependencies
         run: go mod download
 
-      - name: Lint GitHub Actions workflows
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - name: Verify modules
         run: go mod verify
 
       - name: Lint
+        if: matrix.task == 'lint'
         uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7
         with:
           version: v2.16.0
           args: ./server/...
 
       - name: Test
+        if: matrix.task == 'race'
         run: go test -short -race -count=1 ./server/...
 
       - name: Build
+        if: matrix.task == 'lint'
         run: go build ./server/...
 
       - name: Measure module and build caches
         shell: bash
         run: du -sh "$(go env GOMODCACHE)" "$(go env GOCACHE)" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  images:
-    needs: [ci, frontend]
+  workflows:
     if: github.event_name != 'workflow_dispatch' || !inputs.redeploy
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    permissions:
-      contents: read
-      packages: write
-    env:
-      WEB: ghcr.io/chandra179/jobs-web:${{ github.sha }}
-      IMAGE: ghcr.io/chandra179/jobs-api:${{ github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Build the SQLite API and React dashboard in parallel
-        shell: bash
+      - name: Verify and run actionlint
+        working-directory: ${{ runner.temp }}
         run: |
-          podman build --ignorefile deploy/compose/ignore -f deploy/compose/Containerfile \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" . &
-          api_pid=$!
-          podman build --ignorefile deploy/compose/ignore.web -f deploy/compose/Containerfile.web \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$WEB" . &
-          web_pid=$!
-          result=0
-          wait "$api_pid" || result=1
-          wait "$web_pid" || result=1
-          exit "$result"
+          curl -fsSL --retry 3 -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/actionlint"
+
+  api:
+    if: github.event_name != 'workflow_dispatch' || !inputs.redeploy
+    outputs:
+      digest: ${{ steps.checksum.outputs.digest }}
+      attempt: ${{ github.run_attempt }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build Node API
+        run: |
+          cp deploy/compose/ignore deploy/compose/Containerfile.dockerignore
+          docker build -f deploy/compose/Containerfile --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$API" .
+      - name: Export api image
+        id: checksum
+        run: |
+          docker save -o "$RUNNER_TEMP/api.tar" "$API"
+          echo "digest=$(sha256sum "$RUNNER_TEMP/api.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: api-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/api.tar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  images:
+    if: github.event_name != 'workflow_dispatch' || !inputs.redeploy
+    needs: [ci, frontend, workflows, api]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-${{ github.sha }}-${{ needs.frontend.outputs.attempt }}
+          path: ${{ runner.temp }}/web
+      - name: Verify web archive and revision
+        env:
+          DIGEST: ${{ needs.frontend.outputs.digest }}
+        run: |
+          cd "$RUNNER_TEMP/web"
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  web.tar" | sha256sum -c -
+          docker load -i web.tar
+          test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$WEB")" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: api-${{ github.sha }}-${{ needs.api.outputs.attempt }}
+          path: ${{ runner.temp }}/api
+      - name: Verify api archive and revision
+        env:
+          DIGEST: ${{ needs.api.outputs.digest }}
+        run: |
+          cd "$RUNNER_TEMP/api"
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          echo "$DIGEST  api.tar" | sha256sum -c -
+          docker load -i api.tar
+          test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$API")" = "$GITHUB_SHA"
       - name: Publish both production images from main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "$TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          podman push "$WEB" &
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$WEB" &
           web_pid=$!
-          podman push "$IMAGE" &
+          docker push "$API" &
           api_pid=$!
           result=0
           wait "$web_pid" || result=1

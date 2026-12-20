@@ -1,3 +1,4 @@
+ARG ASSETS=build
 FROM docker.io/library/node:24-bookworm-slim AS build
 WORKDIR /app/web
 COPY web/package*.json ./
@@ -8,8 +9,10 @@ COPY server/internal/jobs/locations.json ../server/internal/jobs/
 COPY server/internal/processor/*.json ../server/internal/processor/
 RUN npm run build
 
+FROM ${ASSETS} AS assets
+
 FROM docker.io/library/caddy:2-alpine
-COPY --from=build /app/web/dist/ /srv/
+COPY --from=assets /app/web/dist/ /srv/
 COPY deploy/compose/Caddyfile /etc/caddy/Caddyfile
 ENV XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data GOMAXPROCS=1
 USER 1000:1000

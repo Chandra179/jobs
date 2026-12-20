@@ -11,12 +11,13 @@ const env = { DB, JOOBLE_API_KEY, OPENWEBNINJA_API_KEY }
 const server = createServer(api(worker, env, JOBS_ORIGIN_TOKEN))
 server.listen(8080)
 
+const minuteMs = 60_000
 let timer
 let pending = Promise.resolve()
 function tick() {
   const now = Date.now()
-  const scheduledTime = now - now % 60000
-  timer = setTimeout(tick, scheduledTime + 60000 - now)
+  const scheduledTime = now - now % minuteMs
+  timer = setTimeout(tick, scheduledTime + minuteMs - now)
   const cron = cronFor(scheduledTime, refreshCron, indonesiaCron)
   if (cron) pending = pending.then(() => worker.scheduled({ cron, scheduledTime }, env))
     .catch(error => console.error("Feed refresh failed", scheduledTime, error.name))
