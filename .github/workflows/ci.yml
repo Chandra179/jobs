@@ -113,14 +113,19 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Build the VPS SQLite API
+      - name: Build the SQLite API and React dashboard in parallel
+        shell: bash
         run: |
           podman build --ignorefile deploy/compose/ignore -f deploy/compose/Containerfile \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" .
-      - name: Build the React dashboard and Caddy proxy
-        run: |
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" . &
+          api_pid=$!
           podman build --ignorefile deploy/compose/ignore.web -f deploy/compose/Containerfile.web \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$WEB" .
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$WEB" . &
+          web_pid=$!
+          result=0
+          wait "$api_pid" || result=1
+          wait "$web_pid" || result=1
+          exit "$result"
       - name: Exercise both images against disposable SQLite data
         run: |
           data=$(mktemp -d)
