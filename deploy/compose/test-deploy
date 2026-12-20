@@ -1,0 +1,56 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+HOME=$(mktemp -d)
+export HOME
+trap 'rm -rf "$HOME"' EXIT
+repo="$HOME/work/jobs/deploy/compose"
+mkdir -p "$repo" "$HOME/.config/jobs" "$HOME/.local/share/jobs" "$HOME/bin"
+cp install-service "$repo/"
+touch "$repo/jobs-api.service" "$repo/jobs-web.service"
+echo data > "$HOME/.local/share/jobs/jobs.db"
+export PATH="$HOME/bin:$PATH"
+cat > "$HOME/bin/mock" <<'EOF'
+#!/bin/sh
+set -eu
+name=${0##*/}
+echo "$name $*" >> "$HOME/log"
+case "$name $*" in
+  id*) echo 1000 ;;
+  git*) echo revision ;;
+  'podman image exists'*) test "$MODE" != new ;;
+  'podman image inspect'*Labels*) if [ "$MODE" = bad ]; then echo wrong; else echo revision; fi ;;
+  'podman image inspect'*) echo live ;;
+  'podman container inspect'*Running*) echo "live true" ;;
+  'podman container inspect'*) echo previous ;;
+  'systemctl --user is-active'*) test "$MODE" != new && test "$MODE" != rollback ;;
+  'podman pull'*|'podman network exists'*|'podman tag'*|systemctl*) ;;
+  *) exit 9 ;;
+esac
+EOF
+chmod +x "$HOME/bin/mock"
+for cmd in id git podman systemctl; do ln -s mock "$HOME/bin/$cmd"; done
+cat > "$repo/check-service" <<'EOF'
+echo checked >> "$HOME/log"
+test "$MODE" != rollback || grep -q 'tag previous localhost/jobs-web:latest' "$HOME/log"
+EOF
+run() {
+    : > "$HOME/log"
+    MODE="$1" sh "$repo/install-service"
+}
+if run current; then exit 1; fi
+echo "JOBS_ORIGIN_TOKEN=00000000000000000000000000000000" > "$HOME/.config/jobs/runtime.env"
+run current
+grep -q checked "$HOME/log"
+if grep -Eq 'restart|pull|tag' "$HOME/log"; then exit 1; fi
+if run bad; then exit 1; fi
+if grep -q restart "$HOME/log"; then exit 1; fi
+run new
+test "$(grep -c 'podman pull' "$HOME/log")" = 2
+test "$(grep -c restart "$HOME/log")" = 1
+grep -q checked "$HOME/log"
+if run rollback; then exit 1; fi
+test "$(grep -c restart "$HOME/log")" = 2
+grep -q 'tag previous localhost/jobs-api:latest' "$HOME/log"
+grep -q 'tag previous localhost/jobs-web:latest' "$HOME/log"
+echo "Jobs installer checks passed"

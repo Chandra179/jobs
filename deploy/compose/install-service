@@ -1,10 +1,12 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
+[ "$PWD" = "$HOME/work/jobs" ] || { echo "Expected $HOME/work/jobs" >&2; exit 1; }
+[ "$(id -u)" != 0 ] || { echo "Run as the deployment user" >&2; exit 1; }
 runtime="$HOME/.config/jobs/runtime.env"
-if [ ! -f "$runtime" ]; then
-    echo "Jobs VPS deployment is inactive (no runtime.env)."
-    exit 0
+if [ ! -s "$runtime" ] || ! grep -q '^JOBS_ORIGIN_TOKEN=.\{32,\}$' "$runtime"; then
+    echo "Missing Jobs runtime configuration or origin token." >&2
+    exit 1
 fi
 test -s "$HOME/.local/share/jobs/jobs.db"
 revision=$(git rev-parse --verify HEAD)
@@ -14,22 +16,34 @@ if [ -s "$auth" ]; then
 fi
 api="ghcr.io/chandra179/jobs-api:$revision"
 web="ghcr.io/chandra179/jobs-web:$revision"
-for image in "$api" "$web"; do
-    timeout -k 10 180 podman pull --retry=1 "$image"
+running=yes
+for part in api web; do
+    image="ghcr.io/chandra179/jobs-$part:$revision"
+    if ! podman image exists "$image"; then
+        timeout -k 10 180 podman pull --retry=1 "$image"
+    fi
     actual=$(podman image inspect --format '{{ index .Labels "org.opencontainers.image.revision" }}' "$image")
     [ "$actual" = "$revision" ] || { echo "Unexpected Jobs image revision" >&2; exit 1; }
+    expected=$(podman image inspect --format '{{.Id}}' "$image")
+    live=$(podman container inspect --format '{{.Image}} {{.State.Running}}' "jobs-$part" 2>/dev/null || :)
+    if [ "$live" != "$expected true" ] || ! systemctl --user is-active --quiet "jobs-$part.service"; then
+        running=no
+    fi
 done
+if [ "$running" = yes ]; then
+    exec sh deploy/compose/check-service
+fi
 
 # Only the API requires feed credentials. Caddy receives one runtime variable.
 umask 077
 grep '^JOBS_ORIGIN_TOKEN=.\{32,\}$' "$runtime" > "$HOME/.config/jobs/web.env.tmp"
 mv "$HOME/.config/jobs/web.env.tmp" "$HOME/.config/jobs/web.env"
 podman network exists jobs-private || podman network create jobs-private
+previous_api=$(podman container inspect --format '{{.Image}}' jobs-api 2>/dev/null || :)
+previous_web=$(podman container inspect --format '{{.Image}}' jobs-web 2>/dev/null || :)
+if [ -n "$previous_api" ]; then podman tag "$previous_api" localhost/jobs-api:previous; fi
+if [ -n "$previous_web" ]; then podman tag "$previous_web" localhost/jobs-web:previous; fi
 for part in api web; do
-    if podman container exists "jobs-$part"; then
-        previous=$(podman container inspect --format '{{.Image}}' "jobs-$part")
-        podman tag "$previous" "localhost/jobs-$part:previous"
-    fi
     install -Dm644 "deploy/compose/jobs-$part.service" "$HOME/.config/systemd/user/jobs-$part.service"
 done
 systemctl --user daemon-reload
@@ -43,13 +57,18 @@ activate() {
 }
 if ! activate "$api" "$web"; then
     echo "Jobs activation failed. Restoring available previous images." >&2
-    for part in web api; do
-        if podman image exists "localhost/jobs-$part:previous"; then
-            podman tag "localhost/jobs-$part:previous" "localhost/jobs-$part:latest"
-            systemctl --user restart "jobs-$part.service"
-        elif [ "$part" = web ]; then
-            systemctl --user disable --now jobs-web.service
-        fi
-    done
+    if [ -n "$previous_api" ] && [ -n "$previous_web" ]; then
+        activate "$previous_api" "$previous_web" || echo "Jobs rollback failed" >&2
+    else
+        for part in web api; do
+            if [ "$part" = web ]; then previous=$previous_web; else previous=$previous_api; fi
+            if [ -n "$previous" ]; then
+                podman tag "$previous" "localhost/jobs-$part:latest"
+                systemctl --user restart "jobs-$part.service"
+            else
+                systemctl --user disable --now "jobs-$part.service"
+            fi
+        done
+    fi
     exit 1
 fi
