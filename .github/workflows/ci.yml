@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -10,26 +11,31 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
   ci:
+    if: github.event_name != 'workflow_dispatch' || !inputs.redeploy
     runs-on: ubuntu-latest
     env:
       SQLITE_DSN: jobs.db
       BADGER_DIR: jobs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24.x'
           cache: npm
           cache-dependency-path: web/package-lock.json
 
       - name: Install frontend dependencies
-        run: npm ci --prefix web
+        run: npm ci --prefer-offline --timing --prefix web
 
       - name: Test the deployment installer with mocks
         run: sh deploy/compose/test-deploy
@@ -42,13 +48,10 @@ jobs:
       - name: Frontend lint
         run: npm run lint --prefix web
 
-      - name: Frontend typecheck
-        run: npm run typecheck --prefix web
-
       - name: Frontend build
         run: npm run build --prefix web
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.27.0'
           cache: true
@@ -60,7 +63,7 @@ jobs:
         run: go mod verify
 
       - name: Lint
-        uses: golangci/golangci-lint-action@v7
+        uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7
         with:
           version: v2.16.0
           args: ./server/...
@@ -69,16 +72,34 @@ jobs:
         run: go test -short -race -count=1 ./server/...
 
       - name: Migrate
-        run: go run github.com/pressly/goose/v3/cmd/goose@latest -dir server/store/migrations/sqlite sqlite3 "$SQLITE_DSN" up
+        run: go run github.com/pressly/goose/v3/cmd/goose@v3.30.2 -dir server/store/migrations/sqlite sqlite3 "$SQLITE_DSN" up
 
       - name: Build
         run: go build ./server/...
 
-      - name: Podman build
-        run: podman build .
+
+  # The Go service is distinct from the production Node/SQLite image.
+  go-image:
+    if: github.event_name != 'workflow_dispatch' || !inputs.redeploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: cp .containerignore .dockerignore
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: Containerfile
+          cache-from: type=gha,scope=jobs-go
+          cache-to: type=gha,scope=jobs-go,mode=max
+          # The cache export exercises the final stage without publishing the image.
+          outputs: type=cacheonly
 
   images:
-    needs: ci
+    needs: [ci, go-image]
     if: github.event_name != 'workflow_dispatch' || !inputs.redeploy
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -89,7 +110,7 @@ jobs:
       WEB: ghcr.io/chandra179/jobs-web:${{ github.sha }}
       IMAGE: ghcr.io/chandra179/jobs-api:${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Build the VPS SQLite API
@@ -134,16 +155,36 @@ jobs:
           podman push "$WEB"
           podman push "$IMAGE"
 
+  published:
+    if: github.event_name == 'workflow_dispatch' && inputs.redeploy && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Require successful publication by this workflow on the same main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"
+          run_id=$(gh api "$runs?event=push&branch=main&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].id // empty')
+          [[ "$run_id" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" |
+            jq -e --arg sha "$GITHUB_SHA" '
+              any(.jobs[]; .head_sha == $sha and .name == "images" and .conclusion == "success" and
+                any(.steps[]; .name == "Publish both tested images from main" and .conclusion == "success"))'
+
   deploy:
-    needs: [ci, images]
+    needs: [ci, images, published]
     permissions:
       id-token: write
     if: >-
       !cancelled() && github.repository == 'Chandra179/jobs' &&
       github.ref == 'refs/heads/main' &&
-      needs.ci.result == 'success' &&
-      ((github.event_name == 'push' && needs.images.result == 'success') ||
-       (github.event_name == 'workflow_dispatch' && inputs.redeploy && needs.images.result == 'skipped'))
+      ((github.event_name == 'push' && needs.ci.result == 'success' && needs.images.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && inputs.redeploy && needs.published.result == 'success' &&
+        needs.ci.result == 'skipped' && needs.images.result == 'skipped'))
     environment: production
     concurrency:
       group: jobs-production

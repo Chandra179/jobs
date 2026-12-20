@@ -36,7 +36,7 @@ verify:
 	$(GO) mod verify
 
 migrate-up:
-	$(GO) run github.com/pressly/goose/v3/cmd/goose@latest -dir server/store/migrations/sqlite sqlite3 "$(SQLITE_DSN)" up
+	$(GO) run github.com/pressly/goose/v3/cmd/goose@v3.30.2 -dir server/store/migrations/sqlite sqlite3 "$(SQLITE_DSN)" up
 
 podman-build:
 	$(PODMAN) build -t jobs-server .
