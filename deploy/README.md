@@ -32,7 +32,6 @@ rootless Podman, user systemd with lingering, and the existing tunnel.
 ```sh
 npm ci --prefix web
 npm run build --prefix web
-python3 deploy/test-sqlite.py
 node --test deploy/*.test.mjs
 ```
 

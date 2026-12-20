@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -136,7 +135,11 @@ type readinessStore interface {
 	IsClosed() bool
 }
 
-func readinessHandler(db *sql.DB, badgerDB readinessStore) gin.HandlerFunc {
+type readinessDB interface {
+	PingContext(context.Context) error
+}
+
+func readinessHandler(db readinessDB, badgerDB readinessStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if err := db.PingContext(c.Request.Context()); err != nil || badgerDB.IsClosed() {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready"})
