@@ -45,7 +45,7 @@ export function FilterPicker({ title, options, label, selected, onChange, open, 
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault() }} />
         </label>}
-        <div className="platform-options">
+        <div className="platform-options" role="group" aria-label={title}>
           {matches?.map(({ id, name }) => (
             <label className="platform-option" key={id}>
               <input type="checkbox" checked={selected.includes(id)} onChange={(event) =>

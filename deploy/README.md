@@ -12,12 +12,15 @@ uses the analysis version index.
 
 ## Production images
 
-GitHub Actions runs frontend and API checks alongside the Go job. Both must
-pass before the Node API and Caddy dashboard build. On main, publication
-waits for both parallel GHCR uploads to succeed before deployment starts.
+The frontend job packages the checked React build in Caddy while another
+runner builds the Node API. The unprivileged build jobs export one-day
+archives. The images job verifies SHA-256 checksums and revision labels
+after frontend, Node, installer, workflow lint and both Go jobs pass.
+Only a main push publishes both images. Deployment requires both uploads.
 
-The Go job selects a Go 1.27 patch on the runner and caches modules and
-build artifacts separately. Cache keys include the resolved toolchain, OS,
+The Go lint/build and race jobs select a Go 1.27 patch on the runner.
+They share a module cache and keep separate compiler caches for the race
+and normal builds. Cache keys include the resolved toolchain, OS,
 architecture and the hashes of go.mod and go.sum. To measure a warm run,
 check both restore steps for hits and compare their durations with the
 toolchain setup step. The job summary reports uncompressed sizes.

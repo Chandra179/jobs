@@ -5,6 +5,7 @@ export function api(handler, env, token) {
   const expected = Buffer.from("Bearer " + token)
   return async (req, res) => {
     if (req.url === "/ready") {
+      res.setHeader("Cache-Control", "no-store")
       try {
         const row = await env.DB.prepare("SELECT id FROM jobs WHERE active=1 LIMIT 1").first()
         return res.writeHead(row ? 200 : 503).end()

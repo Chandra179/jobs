@@ -142,7 +142,7 @@ type readinessDB interface {
 func readinessHandler(db readinessDB, badgerDB readinessStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
-		if err := db.PingContext(c.Request.Context()); err != nil || badgerDB.IsClosed() {
+		if badgerDB.IsClosed() || db.PingContext(c.Request.Context()) != nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready"})
 			return
 		}

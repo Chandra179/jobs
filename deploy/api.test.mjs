@@ -54,3 +54,22 @@ test("idle market repair scans only hourly even across cold starts", async () =>
   }
   assert.equal(scans, 24)
 })
+
+test("readiness responses cannot be cached, even when storage is unavailable", async () => {
+  for (const [first, expected] of [
+    [async () => ({ id: 1 }), 200],
+    [async () => null, 503],
+    [async () => { throw new Error("offline") }, 503],
+  ]) {
+    const DB = { prepare: () => ({ first }) }
+    const headers = new Headers()
+    const res = {
+      setHeader: (name, value) => headers.set(name, value),
+      writeHead(code) { this.status = code; return this },
+      end() {},
+    }
+    await api({}, { DB }, "x".repeat(40))({ url: "/ready" }, res)
+    assert.equal(res.status, expected)
+    assert.equal(headers.get("Cache-Control"), "no-store")
+  }
+})

@@ -45,6 +45,9 @@ func TestReadinessHandler(t *testing.T) {
 
 			readinessHandler(tt.db, tt.store)(context)
 
+			if got := response.Header().Get("Cache-Control"); got != "no-store" {
+				t.Fatalf("Cache-Control = %q, want no-store", got)
+			}
 			if response.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", response.Code, tt.wantStatus)
 			}
