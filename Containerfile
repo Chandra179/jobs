@@ -8,7 +8,7 @@ RUN go mod download
 COPY server/ ./server/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/jobs-server ./server/cmd/example
 
-FROM docker.io/library/alpine:3.22
+FROM docker.io/library/alpine:3.25
 
 RUN addgroup -S jobs \
     && adduser -S -G jobs jobs \
