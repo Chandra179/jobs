@@ -26,8 +26,8 @@ func TestReadinessHandler(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
 		db         readinessDBStub
+		name       string
 		store      readinessStoreStub
 		wantStatus int
 	}{
