@@ -16,7 +16,7 @@
   "dependencies": {
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
-    "cn": "0.4.0",
+    "cn": "0.5.2",
     "entities": "^6.0.1",
     "fast-xml-parser": "^5.8.0",
     "htmlparser2": "^10.0.0",
