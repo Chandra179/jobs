@@ -19,7 +19,7 @@
     "cn": "0.4.0",
     "entities": "^6.0.1",
     "fast-xml-parser": "^5.8.0",
-    "htmlparser2": "^10.0.0",
+    "htmlparser2": "^12.0.0",
     "lucide-react": "1.50.0",
     "radix-ui": "1.6.7",
     "react": "19.3.0",
